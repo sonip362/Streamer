@@ -1,4 +1,4 @@
-const CACHE_NAME = 'streamer-pwa-v28';
+const CACHE_NAME = 'streamer-pwa-v31';
 
 // Resolve base URLs relative to the Service Worker's own location (self.location)
 // This guarantees seamless caching whether hosted at domain root or in a GitHub Pages subdirectory.
@@ -10,6 +10,10 @@ const ASSETS_TO_CACHE = [
     'style.css',
     'input.css',
     'script.js',
+    'spatial-8d.js',
+    'spatial-surround.js',
+    'spatial-resonance.js',
+    'resonance-editor.js',
     'manifest.json',
     'download.html',
     'download.js',

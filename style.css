@@ -165,6 +165,9 @@
   .visible {
     visibility: visible;
   }
+  .fixed {
+    position: fixed;
+  }
   .relative {
     position: relative;
   }
@@ -1505,6 +1508,48 @@ html[data-style="expressive"] .playlist-item, html:not([data-style="classic"]) .
   background-color: var(--light-blue-bg);
   border-color: var(--cyan-primary);
 }
+.spatial-option-btn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  background-color: var(--bg-secondary);
+  border: 1.5px solid var(--border-color);
+  border-radius: 14px;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.35s var(--md-sys-motion-spring), background-color 0.15s, border-color 0.15s;
+  width: 100%;
+}
+.spatial-option-btn:hover {
+  background-color: var(--light-blue-bg);
+  border-color: var(--cyan-primary);
+}
+.spatial-option-btn.active {
+  background-color: var(--light-blue-bg);
+  border-color: var(--cyan-primary);
+}
+.spatial-option-btn.active .option-icon {
+  background-color: var(--cyan-primary);
+  border-color: var(--cyan-primary);
+  color: var(--text-on-accent);
+}
+.spatial-option-btn.active .option-title {
+  color: var(--cyan-primary);
+}
+html[data-theme="dark"] .spatial-option-btn {
+  background-color: var(--bg-secondary);
+  border-color: var(--border-color);
+}
+html[data-theme="dark"] .spatial-option-btn:hover, html[data-theme="dark"] .spatial-option-btn.active {
+  background-color: var(--light-blue-bg);
+  border-color: var(--cyan-primary);
+}
+html[data-theme="dark"] .spatial-option-btn.active .option-icon {
+  background-color: var(--cyan-primary);
+  border-color: var(--cyan-primary);
+  color: var(--text-on-accent);
+}
 .option-icon {
   width: 40px;
   height: 40px;
@@ -1770,7 +1815,7 @@ html[data-style="expressive"] .playlist-item, html:not([data-style="classic"]) .
 .theme-option-btn, .modal-cancel-btn {
   transition: transform 0.35s var(--md-sys-motion-spring), border-color 0.15s, background-color 0.15s, color 0.15s;
 }
-.theme-option-btn:active, .modal-cancel-btn:active, .m3-expressive-card:active {
+.theme-option-btn:active, .spatial-option-btn:active, .modal-cancel-btn:active, .m3-expressive-card:active {
   transform: scale(0.94);
 }
 html[data-style="classic"] .player-card, html[data-style="classic"] .playlist-card, html[data-style="classic"] .download-card, html[data-style="classic"] .download-top-bar, html[data-style="classic"] .studio-card, html[data-style="classic"] .theme-modal-card {
@@ -3011,7 +3056,7 @@ html[data-style="expressive"] .btn-download-action, html:not([data-style="classi
   .modal-title-group p {
     font-size: 0.78rem;
   }
-  .download-option-card {
+  .download-option-card, .spatial-option-btn {
     padding: 10px 12px;
     gap: 10px;
     border-radius: 12px;
@@ -3164,6 +3209,209 @@ html[data-style="expressive"] .btn-download-action, html:not([data-style="classi
   .playlist-item {
     min-height: 44px;
     padding: 6px 8px;
+  }
+}
+#btnOpenResonanceEditor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 16px;
+  background-color: var(--light-blue-bg);
+  border: 1.5px solid var(--border-active);
+  border-radius: 14px;
+  color: var(--cyan-hover);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.25s var(--md-sys-motion-spring), background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+#btnOpenResonanceEditor:hover {
+  background-color: var(--cyan-primary);
+  border-color: var(--cyan-primary);
+  color: var(--text-on-accent);
+}
+#btnOpenResonanceEditor:active {
+  transform: scale(0.98);
+}
+html[data-theme="dark"] #btnOpenResonanceEditor {
+  background-color: var(--bg-active);
+  border-color: var(--border-active);
+  color: var(--cyan-primary);
+}
+html[data-theme="dark"] #btnOpenResonanceEditor:hover {
+  background-color: var(--cyan-primary);
+  border-color: var(--cyan-primary);
+  color: var(--text-on-accent);
+}
+.res-editor-modal-card {
+  max-width: 480px;
+}
+.res-canvas-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.resonance-room-canvas {
+  display: block;
+  width: 100%;
+  height: 220px;
+  background-color: var(--bg-secondary);
+  border: 1.5px solid var(--border-color);
+  border-radius: 16px;
+  touch-action: none;
+  cursor: grab;
+}
+.resonance-room-canvas:active {
+  cursor: grabbing;
+}
+html[data-theme="dark"] .resonance-room-canvas {
+  background-color: var(--bg-secondary);
+  border-color: var(--border-color);
+}
+.res-room-readout {
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 9999px;
+  padding: 5px 12px;
+  align-self: center;
+}
+html[data-theme="dark"] .res-room-readout {
+  background-color: var(--bg-secondary);
+  border-color: var(--border-color);
+  color: var(--text-secondary);
+}
+.res-sliders-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.res-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 8px 10px;
+}
+html[data-theme="dark"] .res-slider-row {
+  background-color: var(--bg-secondary);
+  border-color: var(--border-color);
+}
+.res-slider-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.res-slider-label span:last-child {
+  color: var(--cyan-primary);
+  font-variant-numeric: tabular-nums;
+}
+.res-section-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.res-material-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.res-material-chip {
+  padding: 9px 10px;
+  background-color: var(--bg-secondary);
+  border: 1.5px solid var(--border-color);
+  border-radius: 12px;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.2s var(--md-sys-motion-spring), background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.res-material-chip:hover:not(.active) {
+  background-color: var(--light-blue-bg);
+  border-color: var(--border-active);
+  color: var(--text-primary);
+}
+.res-material-chip.active {
+  background-color: var(--cyan-primary);
+  border-color: var(--cyan-primary);
+  color: var(--text-on-accent);
+  font-weight: 700;
+}
+html[data-theme="dark"] .res-material-chip {
+  background-color: var(--bg-secondary);
+  border-color: var(--border-color);
+  color: var(--text-secondary);
+}
+html[data-theme="dark"] .res-material-chip:hover:not(.active) {
+  background-color: var(--bg-active);
+  border-color: var(--border-active);
+  color: var(--text-primary);
+}
+html[data-theme="dark"] .res-material-chip.active {
+  background-color: var(--cyan-primary);
+  border-color: var(--cyan-primary);
+  color: var(--text-on-accent);
+}
+.res-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+.res-editor-actions .res-reset-btn {
+  flex: 1;
+  margin-top: 0;
+}
+.res-done-btn {
+  flex: 1.4;
+  padding: 12px;
+  background-color: var(--cyan-primary);
+  border: 1px solid var(--cyan-primary);
+  border-radius: 14px;
+  color: var(--text-on-accent);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, transform 0.2s var(--md-sys-motion-spring);
+}
+.res-done-btn:hover {
+  background-color: var(--cyan-hover);
+  border-color: var(--cyan-hover);
+}
+.res-done-btn:active {
+  transform: scale(0.98);
+}
+html[data-theme="dark"] .res-done-btn {
+  background-color: var(--cyan-primary);
+  border-color: var(--cyan-primary);
+  color: var(--text-on-accent);
+}
+html[data-theme="dark"] .res-done-btn:hover {
+  background-color: var(--cyan-hover);
+  border-color: var(--cyan-hover);
+}
+@media (max-width: 480px) {
+  .resonance-room-canvas {
+    height: 190px;
+  }
+  .res-sliders-grid {
+    grid-template-columns: 1fr;
   }
 }
 @property --tw-blur {

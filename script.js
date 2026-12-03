@@ -26,10 +26,19 @@ let currentPlayingTrack = null;
 let isPlaying = false;
 let isShuffle = false;
 let repeatMode = 0; // 0 = off, 1 = repeat all, 2 = repeat one
-let isAtmos8D = false;
+const SPATIAL_STORAGE_KEY = 'streamer_spatial_mode';
+const VALID_SPATIAL_MODES = ['off', '8d', 'surround', 'resonance'];
+let currentSpatialMode = (() => {
+    try {
+        const saved = localStorage.getItem(SPATIAL_STORAGE_KEY);
+        return VALID_SPATIAL_MODES.includes(saved) ? saved : 'off';
+    } catch (e) {
+        return 'off';
+    }
+})();
+let activeSpatialEngineId = null;
 let shuffleOrder = [];
 let shuffleIndex = 0;
-let atmosAngle = 0;
 let selectedTrackForDownload = null;
 let toastTimeout = null;
 let is8DProcessingAborted = false;
@@ -781,7 +790,6 @@ resizeCanvas();
 let wavePhase = 0;
 let audioCtx = null;
 let analyser = null;
-let pannerNode = null;
 let sourceNode = null;
 let eqBusNode = null;
 let dryGainNode = null;
@@ -801,20 +809,6 @@ function initWebAudio() {
         analyser = audioCtx.createAnalyser();
         analyser.fftSize = 64;
 
-        pannerNode = audioCtx.createPanner();
-        pannerNode.panningModel = 'HRTF';
-        pannerNode.distanceModel = 'linear';
-        pannerNode.rolloffFactor = 0;
-        pannerNode.coneOuterGain = 1;
-
-        if (pannerNode.positionX) {
-            pannerNode.positionX.value = 0;
-            pannerNode.positionY.value = 0;
-            pannerNode.positionZ.value = 1;
-        } else {
-            pannerNode.setPosition(0, 0, 1);
-        }
-
         // Dynamics compressor to prevent clipping/cracking
         compressorNode = audioCtx.createDynamicsCompressor();
         compressorNode.threshold.value = -24;
@@ -823,11 +817,12 @@ function initWebAudio() {
         compressorNode.attack.value = 0.003;
         compressorNode.release.value = 0.15;
 
+        const isSpatialActive = currentSpatialMode !== 'off';
         dryGainNode = audioCtx.createGain();
-        dryGainNode.gain.value = isAtmos8D ? 0.0 : 1.0;
+        dryGainNode.gain.value = isSpatialActive ? 0.0 : 1.0;
 
         atmosGainNode = audioCtx.createGain();
-        atmosGainNode.gain.value = isAtmos8D ? 1.0 : 0.0;
+        atmosGainNode.gain.value = isSpatialActive ? 1.0 : 0.0;
 
         sourceNode = audioCtx.createMediaElementSource(deckA);
         sourceNodeNext = audioCtx.createMediaElementSource(deckB);
@@ -842,12 +837,36 @@ function initWebAudio() {
         eqBusNode.connect(dryGainNode);
         dryGainNode.connect(analyser);
 
-        // 8D Spatial path: connected only if isAtmos8D is true at startup
-        if (isAtmos8D) {
-            eqBusNode.connect(pannerNode);
-            pannerNode.connect(atmosGainNode);
-            atmosGainNode.connect(compressorNode);
-            compressorNode.connect(analyser);
+        // Initialize all spatial engines (eqBusNode -> engine -> atmosGainNode -> compressorNode)
+        atmosGainNode.connect(compressorNode);
+        if (window.SpatialEngines) {
+            ['8d', 'surround', 'resonance'].forEach((id) => {
+                const engine = window.SpatialEngines[id];
+                if (engine && typeof engine.init === 'function') {
+                    engine.init(audioCtx, eqBusNode, atmosGainNode);
+                }
+            });
+        }
+
+        // Spatial path: connected only if a spatial mode is active at startup
+        if (isSpatialActive) {
+            const activeEngine = window.SpatialEngines && window.SpatialEngines[currentSpatialMode];
+            if (activeEngine && activeEngine.enable(isPlaying)) {
+                activeSpatialEngineId = currentSpatialMode;
+                compressorNode.connect(analyser);
+            } else {
+                // Fall back to off if saved engine is unavailable (e.g. Resonance offline)
+                dryGainNode.gain.value = 1.0;
+                atmosGainNode.gain.value = 0.0;
+                if (currentSpatialMode === 'resonance') {
+                    showToast('Spatial Audio Unavailable', 'Google Resonance requires an internet connection.', false);
+                    hideToast(3000);
+                }
+                currentSpatialMode = 'off';
+                activeSpatialEngineId = null;
+                try { localStorage.setItem(SPATIAL_STORAGE_KEY, 'off'); } catch (err) { }
+                updateSpatialUI('off');
+            }
         }
 
         analyser.connect(audioCtx.destination);
@@ -859,35 +878,52 @@ function initWebAudio() {
     }
 }
 
-let atmosDisconnectTimeout = null;
+let spatialDisconnectTimeout = null;
 
-function toggleDolbyAtmos8D(enable) {
-    if (!audioCtx || !dryGainNode || !atmosGainNode || !pannerNode || !compressorNode) return;
+function updateSpatialUI(mode) {
+    const badgeMap = { off: '8D', '8d': '8D', surround: '3D', resonance: 'RA' };
+    const titleMap = {
+        off: 'Spatial Audio: OFF',
+        '8d': 'Spatial Audio: 8D Orbit',
+        surround: 'Spatial Audio: Virtual Surround',
+        resonance: 'Spatial Audio: Google Resonance'
+    };
 
-    if (atmosDisconnectTimeout) {
-        clearTimeout(atmosDisconnectTimeout);
-        atmosDisconnectTimeout = null;
+    if (btnAtmos) {
+        btnAtmos.classList.toggle('active', mode !== 'off');
+        btnAtmos.title = titleMap[mode] || titleMap.off;
+        const badge = btnAtmos.querySelector('.atmos-text');
+        if (badge) {
+            badge.textContent = badgeMap[mode] || '8D';
+        }
     }
+
+    document.querySelectorAll('#spatialModal .spatial-option-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.spatialMode === mode);
+    });
+}
+
+function setSpatialMode(mode) {
+    const targetMode = VALID_SPATIAL_MODES.includes(mode) ? mode : 'off';
+
+    if (spatialDisconnectTimeout) {
+        clearTimeout(spatialDisconnectTimeout);
+        spatialDisconnectTimeout = null;
+    }
+
+    const prevMode = activeSpatialEngineId;
+    currentSpatialMode = targetMode;
+    try {
+        localStorage.setItem(SPATIAL_STORAGE_KEY, targetMode);
+    } catch (e) { }
+    updateSpatialUI(targetMode);
+
+    if (!audioCtx || !dryGainNode || !atmosGainNode || !compressorNode) return;
 
     const now = audioCtx.currentTime;
 
-    if (enable) {
-        // Connect spatial nodes first in silence
-        try { eqBusNode.connect(pannerNode); } catch (e) { }
-        try { pannerNode.connect(atmosGainNode); } catch (e) { }
-        try { atmosGainNode.connect(compressorNode); } catch (e) { }
-        try { compressorNode.connect(analyser); } catch (e) { }
-
-        // Equal-loudness smooth cross-ramp to spatial (~60ms)
-        dryGainNode.gain.cancelScheduledValues(now);
-        dryGainNode.gain.setValueAtTime(dryGainNode.gain.value, now);
-        dryGainNode.gain.setTargetAtTime(0.0, now, 0.025);
-
-        atmosGainNode.gain.cancelScheduledValues(now);
-        atmosGainNode.gain.setValueAtTime(atmosGainNode.gain.value, now);
-        atmosGainNode.gain.setTargetAtTime(1.0, now, 0.025);
-    } else {
-        // Equal-loudness smooth cross-ramp back to pure stereo (~60ms)
+    if (targetMode === 'off') {
+        // Smooth cross-ramp back to pure stereo (~60ms)
         atmosGainNode.gain.cancelScheduledValues(now);
         atmosGainNode.gain.setValueAtTime(atmosGainNode.gain.value, now);
         atmosGainNode.gain.setTargetAtTime(0.0, now, 0.025);
@@ -896,64 +932,86 @@ function toggleDolbyAtmos8D(enable) {
         dryGainNode.gain.setValueAtTime(dryGainNode.gain.value, now);
         dryGainNode.gain.setTargetAtTime(1.0, now, 0.025);
 
-        // Disconnect spatial nodes only after signal reaches silent zero (~80ms)
-        atmosDisconnectTimeout = setTimeout(() => {
-            if (!isAtmos8D) {
-                try { eqBusNode.disconnect(pannerNode); } catch (e) { }
+        spatialDisconnectTimeout = setTimeout(() => {
+            if (currentSpatialMode === 'off') {
+                if (activeSpatialEngineId && window.SpatialEngines && window.SpatialEngines[activeSpatialEngineId]) {
+                    window.SpatialEngines[activeSpatialEngineId].disable();
+                }
+                activeSpatialEngineId = null;
                 try { compressorNode.disconnect(analyser); } catch (e) { }
             }
         }, 80);
+        return;
     }
 
-    if (enable && isPlaying) {
-        startAtmosOrbit();
-    } else {
-        stopAtmosOrbit();
+    // Switching to an active spatial engine
+    if (prevMode && prevMode !== targetMode && window.SpatialEngines && window.SpatialEngines[prevMode]) {
+        window.SpatialEngines[prevMode].disable();
     }
+
+    const newEngine = window.SpatialEngines && window.SpatialEngines[targetMode];
+    if (!newEngine || !newEngine.enable(isPlaying)) {
+        showToast(
+            'Spatial Audio Unavailable',
+            targetMode === 'resonance'
+                ? 'Google Resonance requires an internet connection.'
+                : 'Could not initialize spatial audio engine.',
+            false
+        );
+        hideToast(3000);
+
+        currentSpatialMode = 'off';
+        activeSpatialEngineId = null;
+        try { localStorage.setItem(SPATIAL_STORAGE_KEY, 'off'); } catch (e) { }
+        updateSpatialUI('off');
+
+        atmosGainNode.gain.cancelScheduledValues(now);
+        atmosGainNode.gain.setValueAtTime(atmosGainNode.gain.value, now);
+        atmosGainNode.gain.setTargetAtTime(0.0, now, 0.025);
+
+        dryGainNode.gain.cancelScheduledValues(now);
+        dryGainNode.gain.setValueAtTime(dryGainNode.gain.value, now);
+        dryGainNode.gain.setTargetAtTime(1.0, now, 0.025);
+
+        spatialDisconnectTimeout = setTimeout(() => {
+            if (currentSpatialMode === 'off') {
+                try { compressorNode.disconnect(analyser); } catch (e) { }
+            }
+        }, 80);
+        return;
+    }
+
+    activeSpatialEngineId = targetMode;
+    try { compressorNode.connect(analyser); } catch (e) { }
+
+    // Smooth cross-ramp to spatial (~60ms)
+    dryGainNode.gain.cancelScheduledValues(now);
+    dryGainNode.gain.setValueAtTime(dryGainNode.gain.value, now);
+    dryGainNode.gain.setTargetAtTime(0.0, now, 0.025);
+
+    atmosGainNode.gain.cancelScheduledValues(now);
+    atmosGainNode.gain.setValueAtTime(atmosGainNode.gain.value, now);
+    atmosGainNode.gain.setTargetAtTime(1.0, now, 0.025);
 }
 
-let atmosOrbitInterval = null;
-
-function startAtmosOrbit() {
-    stopAtmosOrbit();
-    if (!audioCtx || !pannerNode) return;
-    atmosOrbitInterval = setInterval(updateDolbyAtmos8D, 35);
-}
-
-function stopAtmosOrbit() {
-    if (atmosOrbitInterval) {
-        clearInterval(atmosOrbitInterval);
-        atmosOrbitInterval = null;
-    }
-}
-
-function updateDolbyAtmos8D() {
-    if (!isAtmos8D || !pannerNode || !isPlaying) return;
-
-    atmosAngle += 0.014;
-    const radius = 1.5;
-    const x = Math.sin(atmosAngle) * radius;
-    const z = Math.cos(atmosAngle) * radius;
-    // Vertical Y-axis oscillation for overhead/below immersive effect
-    const y = Math.sin(atmosAngle * 0.45) * 1.2;
-
-    if (pannerNode.positionX) {
-        pannerNode.positionX.value = x;
-        pannerNode.positionY.value = y;
-        pannerNode.positionZ.value = z;
-    } else {
-        pannerNode.setPosition(x, y, z);
-    }
+function getActiveSpatialEngine() {
+    if (currentSpatialMode === 'off' || !window.SpatialEngines) return null;
+    return window.SpatialEngines[currentSpatialMode] || null;
 }
 
 // Lightweight stubs — heavy canvas visualizer replaced with zero-CPU GPU CSS equalizer
 function drawLiveWaves() { }
 function renderFlatBaseline() {
-    stopAtmosOrbit();
+    const engine = getActiveSpatialEngine();
+    if (engine && typeof engine.onPause === 'function') {
+        engine.onPause();
+    }
 }
 function wakeLiveWaves() {
-    if (isAtmos8D && isPlaying) {
-        startAtmosOrbit();
+    if (!isPlaying) return;
+    const engine = getActiveSpatialEngine();
+    if (engine && typeof engine.onPlay === 'function') {
+        engine.onPlay();
     }
 }
 
@@ -1913,14 +1971,60 @@ btnRepeat.addEventListener('click', (e) => {
     btnRepeat.blur();
 });
 
-btnAtmos.addEventListener('click', (e) => {
-    initWebAudioAndEQ();
-    isAtmos8D = !isAtmos8D;
-    btnAtmos.classList.toggle('active', isAtmos8D);
-    btnAtmos.title = `Dolby Atmos 8D Spatial Audio: ${isAtmos8D ? 'ON' : 'OFF'}`;
-    toggleDolbyAtmos8D(isAtmos8D);
-    btnAtmos.blur();
+const spatialModal = document.getElementById('spatialModal');
+const btnSpatialClose = document.getElementById('btnSpatialClose');
+const btnSpatialDone = document.getElementById('btnSpatialDone');
+
+function openSpatialModal() {
+    updateSpatialUI(currentSpatialMode);
+    if (spatialModal) {
+        spatialModal.style.display = 'flex';
+        void spatialModal.offsetHeight;
+        spatialModal.classList.add('show');
+    }
+}
+
+function closeSpatialModal() {
+    if (spatialModal) {
+        spatialModal.classList.remove('show');
+        setTimeout(() => {
+            if (!spatialModal.classList.contains('show')) {
+                spatialModal.style.display = 'none';
+            }
+        }, 300);
+    }
+}
+
+if (btnAtmos) {
+    btnAtmos.addEventListener('click', () => {
+        openSpatialModal();
+        btnAtmos.blur();
+    });
+}
+if (btnSpatialClose) btnSpatialClose.addEventListener('click', closeSpatialModal);
+if (btnSpatialDone) btnSpatialDone.addEventListener('click', closeSpatialModal);
+if (spatialModal) {
+    spatialModal.addEventListener('click', (e) => {
+        if (e.target === spatialModal) closeSpatialModal();
+    });
+}
+document.querySelectorAll('#spatialModal .spatial-option-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        initWebAudioAndEQ();
+        setSpatialMode(btn.dataset.spatialMode);
+        closeSpatialModal();
+    });
 });
+updateSpatialUI(currentSpatialMode);
+window.setSpatialMode = setSpatialMode;
+
+const btnOpenResonanceEditor = document.getElementById('btnOpenResonanceEditor');
+if (btnOpenResonanceEditor) {
+    btnOpenResonanceEditor.addEventListener('click', () => {
+        closeSpatialModal();
+        if (typeof window.openResonanceEditor === 'function') window.openResonanceEditor();
+    });
+}
 
 window.addEventListener('offline', () => {
     showSpinner("No Internet Connection");
@@ -2329,6 +2433,8 @@ document.addEventListener('keydown', (e) => {
     } else if (e.key === 'Escape') {
         if (typeof closeThemeModal === 'function') closeThemeModal();
         if (typeof closeDownloadModal === 'function') closeDownloadModal();
+        if (typeof closeSpatialModal === 'function') closeSpatialModal();
+        if (typeof window.closeResonanceEditor === 'function') window.closeResonanceEditor();
     }
 });
 
@@ -2950,7 +3056,8 @@ const TICK_INTERACTIVE_SELECTORS = [
     '.m3-pill-btn', '.m3-icon-btn', '.m3-fab', '.theme-chip',
     '.main-theme-chip', '.accent-chip', '.style-chip',
     '.design-style-chip', '.chip', '[role="button"]', '[role="tab"]',
-    '.seek-slider', '.volume-slider', '.speed-slider'
+    '.seek-slider', '.volume-slider', '.speed-slider', '.spatial-option-btn',
+    '#btnOpenResonanceEditor', '.res-material-chip'
 ].join(',');
 
 document.body.addEventListener('click', (e) => {
