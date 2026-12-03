@@ -126,15 +126,27 @@ let eqFilterNodes = [];
 let reverbConvolver = null;
 let reverbDryGain = null;
 let reverbWetGain = null;
-let panner8DNode = null;
-let pannerInterval = null;
-let pannerAngle = 0;
+let spatialBusIn = null;
+let spatialDryGain = null;
+let spatialWetGain = null;
+let spatialOutGain = null;
 
 // User Selected Audio Settings
+const SPATIAL_STORAGE_KEY = 'streamer_spatial_mode';
+const VALID_SPATIAL_MODES = ['off', '8d', 'surround', 'resonance'];
+let currentSpatialMode = (() => {
+    try {
+        const saved = localStorage.getItem(SPATIAL_STORAGE_KEY);
+        return VALID_SPATIAL_MODES.includes(saved) ? saved : 'off';
+    } catch (e) {
+        return 'off';
+    }
+})();
+let activeSpatialEngineId = null;
+
 let activeEqPreset = 'flat';
 let eqGains = [0, 0, 0, 0, 0];
 let activeReverb = 'none';
-let is8DActive = false;
 let activeSpeed = 1.0;
 
 // Render Control Flag
@@ -334,21 +346,61 @@ function initPreviewAudioGraph() {
     reverbDryGain.gain.value = 1.0;
     reverbWetGain.gain.value = 0.0;
 
-    // 3. 8D Spatial Panner Node
-    panner8DNode = audioCtx.createPanner();
-    panner8DNode.panningModel = 'HRTF';
-    panner8DNode.distanceModel = 'linear';
-    panner8DNode.rolloffFactor = 0;
-    panner8DNode.coneOuterGain = 1;
-    panner8DNode.positionX.setValueAtTime(0, audioCtx.currentTime);
-    panner8DNode.positionY.setValueAtTime(0, audioCtx.currentTime);
-    panner8DNode.positionZ.setValueAtTime(0, audioCtx.currentTime);
+    // 3. Spatial Audio Bus (Dry + Modular Spatial Engines)
+    spatialBusIn = audioCtx.createGain();
+    spatialDryGain = audioCtx.createGain();
+    spatialWetGain = audioCtx.createGain();
+    spatialOutGain = audioCtx.createGain();
 
-    // Connect Reverb Wet & Dry to Panner -> Master
+    spatialDryGain.gain.value = 1.0;
+    spatialWetGain.gain.value = 1.0;
+    spatialOutGain.gain.value = 0.0;
+
+    // Connect Reverb Wet & Dry to Spatial Bus -> Dry & Wet paths -> Master
     reverbConvolver.connect(reverbWetGain);
-    reverbDryGain.connect(panner8DNode);
-    reverbWetGain.connect(panner8DNode);
-    panner8DNode.connect(audioCtx.destination);
+    reverbDryGain.connect(spatialBusIn);
+    reverbWetGain.connect(spatialBusIn);
+
+    spatialBusIn.connect(spatialDryGain);
+    spatialDryGain.connect(audioCtx.destination);
+
+    spatialOutGain.connect(audioCtx.destination);
+
+    if (window.SpatialEngines) {
+        if (window.SpatialEngines['8d']) {
+            window.SpatialEngines['8d'].init(audioCtx, spatialBusIn, spatialOutGain);
+        }
+        if (window.SpatialEngines['surround']) {
+            window.SpatialEngines['surround'].init(audioCtx, spatialBusIn, spatialOutGain);
+        }
+        if (window.SpatialEngines['resonance']) {
+            window.SpatialEngines['resonance'].init(audioCtx, spatialBusIn, spatialOutGain);
+        }
+    }
+
+    if (currentSpatialMode !== 'off') {
+        const isPlaying = !previewAudio.paused;
+        let enabled = false;
+        if (window.SpatialEngines && window.SpatialEngines[currentSpatialMode]) {
+            enabled = window.SpatialEngines[currentSpatialMode].enable(isPlaying);
+        }
+        if (enabled) {
+            activeSpatialEngineId = currentSpatialMode;
+            spatialDryGain.gain.value = 0.0;
+            spatialOutGain.gain.value = 1.0;
+        } else {
+            spatialDryGain.gain.value = 1.0;
+            spatialOutGain.gain.value = 0.0;
+            if (currentSpatialMode === 'resonance') {
+                showToast('Spatial Audio Unavailable', 'Google Resonance requires an internet connection.', false);
+                hideToast(3000);
+            }
+            currentSpatialMode = 'off';
+            activeSpatialEngineId = null;
+            try { localStorage.setItem(SPATIAL_STORAGE_KEY, 'off'); } catch (e) { }
+            updateSpatialUI('off');
+        }
+    }
 
     // Dynamic routing (direct or through EQ filters)
     updateEQRouting();
@@ -401,36 +453,10 @@ function updateLiveReverb(type) {
     reverbWetGain.gain.setValueAtTime(cfg.wet, audioCtx.currentTime);
 }
 
-// Animate 8D Spatial Orbit
-function start8DPannerOrbit() {
-    stop8DPannerOrbit();
-    if (!audioCtx || !panner8DNode) return;
-
-    pannerInterval = setInterval(() => {
-        if (previewAudio.paused || !is8DActive || !audioCtx) return;
-
-        pannerAngle += 0.035;
-        const radius = 1.6;
-        const x = Math.sin(pannerAngle) * radius;
-        const z = Math.cos(pannerAngle) * radius;
-        const y = Math.sin(pannerAngle * 0.5) * 0.8;
-
-        panner8DNode.positionX.setValueAtTime(x, audioCtx.currentTime);
-        panner8DNode.positionY.setValueAtTime(y, audioCtx.currentTime);
-        panner8DNode.positionZ.setValueAtTime(z, audioCtx.currentTime);
-    }, 40);
-}
-
-function stop8DPannerOrbit() {
-    if (pannerInterval) {
-        clearInterval(pannerInterval);
-        pannerInterval = null;
-    }
-    if (panner8DNode && audioCtx) {
-        panner8DNode.positionX.setValueAtTime(0, audioCtx.currentTime);
-        panner8DNode.positionY.setValueAtTime(0, audioCtx.currentTime);
-        panner8DNode.positionZ.setValueAtTime(0, audioCtx.currentTime);
-    }
+// Active Spatial Engine Helper
+function getActiveSpatialEngine() {
+    if (!activeSpatialEngineId || !window.SpatialEngines) return null;
+    return window.SpatialEngines[activeSpatialEngineId] || null;
 }
 
 // =============================================================
@@ -676,7 +702,8 @@ btnPreviewPlay.addEventListener('click', async () => {
             btnPreviewPlay.classList.add('playing');
             if (downloadCard) downloadCard.classList.add('playing');
             if (previewWavySlider) previewWavySlider.setPlaying(true);
-            if (is8DActive) start8DPannerOrbit();
+            const activeEngine = getActiveSpatialEngine();
+            if (activeEngine && typeof activeEngine.onPlay === 'function') activeEngine.onPlay();
         }).catch(err => {
             console.warn('Playback error:', err);
         });
@@ -686,7 +713,8 @@ btnPreviewPlay.addEventListener('click', async () => {
         btnPreviewPlay.classList.remove('playing');
         if (downloadCard) downloadCard.classList.remove('playing');
         if (previewWavySlider) previewWavySlider.setPlaying(false);
-        stop8DPannerOrbit();
+        const activeEngine = getActiveSpatialEngine();
+        if (activeEngine && typeof activeEngine.onPause === 'function') activeEngine.onPause();
     }
 });
 
@@ -695,7 +723,8 @@ previewAudio.addEventListener('pause', () => {
     btnPreviewPlay.classList.remove('playing');
     if (downloadCard) downloadCard.classList.remove('playing');
     if (previewWavySlider) previewWavySlider.setPlaying(false);
-    stop8DPannerOrbit();
+    const activeEngine = getActiveSpatialEngine();
+    if (activeEngine && typeof activeEngine.onPause === 'function') activeEngine.onPause();
 });
 
 previewAudio.addEventListener('timeupdate', () => {
@@ -722,7 +751,8 @@ previewAudio.addEventListener('ended', () => {
     }
     if (previewCurrentTime) previewCurrentTime.textContent = '0:00';
     if (downloadCard) downloadCard.classList.remove('playing');
-    stop8DPannerOrbit();
+    const activeEngine = getActiveSpatialEngine();
+    if (activeEngine && typeof activeEngine.onPause === 'function') activeEngine.onPause();
 });
 
 previewVolume.addEventListener('input', () => {
@@ -798,23 +828,187 @@ reverbChips.forEach(chip => {
 });
 
 // =============================================================
-// 8D SPATIAL AUDIO CONTROLS
+// SPATIAL AUDIO CONTROLS & MODAL
 // =============================================================
-btnToggle8D.addEventListener('click', () => {
-    initPreviewAudioGraph();
-    is8DActive = !is8DActive;
-    btnToggle8D.classList.toggle('active', is8DActive);
+let spatialDisconnectTimeout = null;
+const spatialModal = document.getElementById('spatialModal');
+const btnSpatialClose = document.getElementById('btnSpatialClose');
+const btnSpatialDone = document.getElementById('btnSpatialDone');
+const btnOpenResonanceEditor = document.getElementById('btnOpenResonanceEditor');
 
-    if (is8DActive) {
-        spatialBadge.textContent = 'On';
-        spatialToggleText.textContent = '360° Spatial Sound: ON';
-        if (!previewAudio.paused) start8DPannerOrbit();
-    } else {
-        spatialBadge.textContent = 'Off';
-        spatialToggleText.textContent = '360° Spatial Sound: OFF';
-        stop8DPannerOrbit();
+function updateSpatialUI(mode) {
+    const badgeMap = { off: 'Off', '8d': '8D', surround: '3D', resonance: 'RA' };
+    const textMap = {
+        off: '360° Spatial Sound: OFF',
+        '8d': 'Spatial Sound: 8D Orbit',
+        surround: 'Spatial Sound: Virtual Surround',
+        resonance: 'Spatial Sound: Google Resonance'
+    };
+
+    if (btnToggle8D) {
+        btnToggle8D.classList.toggle('active', mode !== 'off');
+    }
+    if (spatialBadge) {
+        spatialBadge.textContent = badgeMap[mode] || 'Off';
+    }
+    if (spatialToggleText) {
+        spatialToggleText.textContent = textMap[mode] || textMap.off;
+    }
+
+    document.querySelectorAll('.spatial-option-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.spatialMode === mode);
+    });
+}
+
+function setSpatialMode(mode) {
+    const targetMode = VALID_SPATIAL_MODES.includes(mode) ? mode : 'off';
+
+    if (spatialDisconnectTimeout) {
+        clearTimeout(spatialDisconnectTimeout);
+        spatialDisconnectTimeout = null;
+    }
+
+    const prevMode = activeSpatialEngineId;
+    currentSpatialMode = targetMode;
+    try {
+        localStorage.setItem(SPATIAL_STORAGE_KEY, targetMode);
+    } catch (e) { }
+    updateSpatialUI(targetMode);
+
+    if (!audioCtx || !spatialDryGain || !spatialOutGain) return;
+
+    const now = audioCtx.currentTime;
+
+    if (targetMode === 'off') {
+        spatialOutGain.gain.cancelScheduledValues(now);
+        spatialOutGain.gain.setValueAtTime(spatialOutGain.gain.value, now);
+        spatialOutGain.gain.setTargetAtTime(0.0, now, 0.02);
+
+        spatialDryGain.gain.cancelScheduledValues(now);
+        spatialDryGain.gain.setValueAtTime(spatialDryGain.gain.value, now);
+        spatialDryGain.gain.setTargetAtTime(1.0, now, 0.02);
+
+        spatialDisconnectTimeout = setTimeout(() => {
+            if (currentSpatialMode === 'off') {
+                if (activeSpatialEngineId && window.SpatialEngines && window.SpatialEngines[activeSpatialEngineId]) {
+                    window.SpatialEngines[activeSpatialEngineId].disable();
+                }
+                activeSpatialEngineId = null;
+            }
+        }, 80);
+        return;
+    }
+
+    if (prevMode && prevMode !== targetMode && window.SpatialEngines && window.SpatialEngines[prevMode]) {
+        window.SpatialEngines[prevMode].disable();
+    }
+
+    const newEngine = window.SpatialEngines && window.SpatialEngines[targetMode];
+    if (!newEngine || !newEngine.enable(!previewAudio.paused)) {
+        showToast(
+            'Spatial Audio Unavailable',
+            targetMode === 'resonance'
+                ? 'Google Resonance requires an internet connection.'
+                : 'Could not initialize spatial audio engine.',
+            false
+        );
+        hideToast(3000);
+
+        currentSpatialMode = 'off';
+        activeSpatialEngineId = null;
+        try { localStorage.setItem(SPATIAL_STORAGE_KEY, 'off'); } catch (e) { }
+        updateSpatialUI('off');
+
+        spatialOutGain.gain.cancelScheduledValues(now);
+        spatialOutGain.gain.setValueAtTime(spatialOutGain.gain.value, now);
+        spatialOutGain.gain.setTargetAtTime(0.0, now, 0.02);
+
+        spatialDryGain.gain.cancelScheduledValues(now);
+        spatialDryGain.gain.setValueAtTime(spatialDryGain.gain.value, now);
+        spatialDryGain.gain.setTargetAtTime(1.0, now, 0.02);
+        return;
+    }
+
+    activeSpatialEngineId = targetMode;
+
+    spatialDryGain.gain.cancelScheduledValues(now);
+    spatialDryGain.gain.setValueAtTime(spatialDryGain.gain.value, now);
+    spatialDryGain.gain.setTargetAtTime(0.0, now, 0.02);
+
+    spatialOutGain.gain.cancelScheduledValues(now);
+    spatialOutGain.gain.setValueAtTime(spatialOutGain.gain.value, now);
+    spatialOutGain.gain.setTargetAtTime(1.0, now, 0.02);
+}
+
+window.setSpatialMode = setSpatialMode;
+
+function openSpatialModal() {
+    updateSpatialUI(currentSpatialMode);
+    if (spatialModal) {
+        spatialModal.style.display = 'flex';
+        void spatialModal.offsetHeight;
+        spatialModal.classList.add('show');
+    }
+}
+
+function closeSpatialModal() {
+    if (spatialModal) {
+        spatialModal.classList.remove('show');
+        setTimeout(() => {
+            if (!spatialModal.classList.contains('show')) {
+                spatialModal.style.display = 'none';
+            }
+        }, 300);
+    }
+}
+
+if (btnToggle8D) {
+    btnToggle8D.addEventListener('click', () => {
+        openSpatialModal();
+        btnToggle8D.blur();
+    });
+}
+if (btnSpatialClose) btnSpatialClose.addEventListener('click', closeSpatialModal);
+if (btnSpatialDone) btnSpatialDone.addEventListener('click', closeSpatialModal);
+if (spatialModal) {
+    spatialModal.addEventListener('click', (e) => {
+        if (e.target === spatialModal) closeSpatialModal();
+    });
+}
+document.querySelectorAll('.spatial-option-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        initPreviewAudioGraph();
+        setSpatialMode(btn.dataset.spatialMode);
+        closeSpatialModal();
+    });
+});
+if (btnOpenResonanceEditor) {
+    btnOpenResonanceEditor.addEventListener('click', () => {
+        closeSpatialModal();
+        if (typeof window.openResonanceEditor === 'function') window.openResonanceEditor();
+    });
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        closeSpatialModal();
+        if (typeof window.closeResonanceEditor === 'function') {
+            window.closeResonanceEditor();
+        } else {
+            const resModal = document.getElementById('resonanceEditorModal');
+            if (resModal && resModal.classList.contains('show')) {
+                resModal.classList.remove('show');
+                setTimeout(() => {
+                    if (!resModal.classList.contains('show')) {
+                        resModal.style.display = 'none';
+                    }
+                }, 300);
+            }
+        }
     }
 });
+
+updateSpatialUI(currentSpatialMode);
 
 // =============================================================
 // PLAYBACK SPEED CONTROLS
@@ -846,7 +1040,8 @@ function updateBackgroundJob(progress, status, isComplete = false) {
         settings: {
             eqGains: [...eqGains],
             reverb: activeReverb,
-            is8D: is8DActive,
+            spatialMode: currentSpatialMode,
+            is8D: currentSpatialMode === '8d',
             speed: activeSpeed
         },
         progress: progressVal,
@@ -1072,8 +1267,285 @@ btnStartRender.addEventListener('click', async () => {
             lastNode = reverbOutput;
         }
 
-        // 8D Spatial Audio Orbit Automation
-        if (is8DActive) {
+// Offline Virtual Surround helper (Mid/Side + HRTF + crossfeed + early reflections)
+function applyOfflineSurround(offlineCtx, inputNode) {
+    const createGain = (val) => {
+        const g = offlineCtx.createGain();
+        g.gain.value = val;
+        return g;
+    };
+    const createLPF = (freq) => {
+        const f = offlineCtx.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.value = freq;
+        f.Q.value = 0.707;
+        return f;
+    };
+    const createFixedPanner = (x, y, z) => {
+        const p = offlineCtx.createPanner();
+        p.panningModel = 'HRTF';
+        p.distanceModel = 'linear';
+        p.rolloffFactor = 0;
+        p.coneOuterGain = 1;
+        if (typeof p.positionX !== 'undefined') {
+            p.positionX.value = x;
+            p.positionY.value = y;
+            p.positionZ.value = z;
+        } else if (typeof p.setPosition === 'function') {
+            p.setPosition(x, y, z);
+        }
+        return p;
+    };
+
+    const splitter = offlineCtx.createChannelSplitter(2);
+    const masterGain = createGain(0.9);
+    inputNode.connect(splitter);
+
+    // 1. Mid bus: 0.5 * (L + R)
+    const midL = createGain(0.5);
+    const midR = createGain(0.5);
+    const midBus = createGain(1.0);
+    splitter.connect(midL, 0);
+    splitter.connect(midR, 1);
+    midL.connect(midBus);
+    midR.connect(midBus);
+    midBus.connect(masterGain);
+
+    // 2. Side bus: 0.5*(L-R) and 0.5*(R-L) into fixed wide-angle HRTF PannerNodes
+    const sideLFromL = createGain(0.5);
+    const sideLFromR = createGain(-0.5);
+    const sideLBus = createGain(1.0);
+    const sideLPanner = createFixedPanner(-2.2, 0.4, -0.8);
+    splitter.connect(sideLFromL, 0);
+    splitter.connect(sideLFromR, 1);
+    sideLFromL.connect(sideLBus);
+    sideLFromR.connect(sideLBus);
+    sideLBus.connect(sideLPanner);
+    sideLPanner.connect(masterGain);
+
+    const sideRFromR = createGain(0.5);
+    const sideRFromL = createGain(-0.5);
+    const sideRBus = createGain(1.0);
+    const sideRPanner = createFixedPanner(2.2, 0.4, -0.8);
+    splitter.connect(sideRFromR, 1);
+    splitter.connect(sideRFromL, 0);
+    sideRFromR.connect(sideRBus);
+    sideRFromL.connect(sideRBus);
+    sideRBus.connect(sideRPanner);
+    sideRPanner.connect(masterGain);
+
+    // 3. Binaural crossfeed (~0.25ms delay + 1800Hz LPF @ 0.18)
+    const crossfeedMerger = offlineCtx.createChannelMerger(2);
+
+    const cfDelayLR = offlineCtx.createDelay(0.05);
+    cfDelayLR.delayTime.value = 0.00025;
+    const cfFilterLR = createLPF(1800);
+    const cfGainLR = createGain(0.18);
+    splitter.connect(cfDelayLR, 0);
+    cfDelayLR.connect(cfFilterLR);
+    cfFilterLR.connect(cfGainLR);
+    cfGainLR.connect(crossfeedMerger, 0, 1);
+
+    const cfDelayRL = offlineCtx.createDelay(0.05);
+    cfDelayRL.delayTime.value = 0.00025;
+    const cfFilterRL = createLPF(1800);
+    const cfGainRL = createGain(0.18);
+    splitter.connect(cfDelayRL, 1);
+    cfDelayRL.connect(cfFilterRL);
+    cfFilterRL.connect(cfGainRL);
+    cfGainRL.connect(crossfeedMerger, 0, 0);
+
+    crossfeedMerger.connect(masterGain);
+
+    // 4. Early room reflections (~14ms & ~23ms @ 0.12)
+    const reflMerger = offlineCtx.createChannelMerger(2);
+
+    const reflDelay1 = offlineCtx.createDelay(0.1);
+    reflDelay1.delayTime.value = 0.014;
+    const reflFilter1 = createLPF(3200);
+    const reflGain1 = createGain(0.12);
+    splitter.connect(reflDelay1, 0);
+    reflDelay1.connect(reflFilter1);
+    reflFilter1.connect(reflGain1);
+    reflGain1.connect(reflMerger, 0, 1);
+
+    const reflDelay2 = offlineCtx.createDelay(0.1);
+    reflDelay2.delayTime.value = 0.023;
+    const reflFilter2 = createLPF(2800);
+    const reflGain2 = createGain(0.12);
+    splitter.connect(reflDelay2, 1);
+    reflDelay2.connect(reflFilter2);
+    reflFilter2.connect(reflGain2);
+    reflGain2.connect(reflMerger, 0, 0);
+
+    reflMerger.connect(masterGain);
+
+    return masterGain;
+}
+
+// Offline Google Resonance Audio helper (7.1 virtual speaker array + saved room config)
+function applyOfflineResonance(offlineCtx, inputNode) {
+    if (typeof window.ResonanceAudio !== 'function') {
+        showToast('Spatial Audio Unavailable', 'Google Resonance requires an internet connection; rendering stereo.', false);
+        hideToast(3000);
+        return inputNode;
+    }
+
+    try {
+        const resEngine = window.SpatialEngines && window.SpatialEngines['resonance'];
+        const cfg = (resEngine && typeof resEngine.getConfig === 'function')
+            ? resEngine.getConfig()
+            : {
+                width: 7.5,
+                height: 4.0,
+                depth: 8.5,
+                material: 'wood-panel',
+                speakers: {
+                    L: [-1.8, 0.2, -2.0],
+                    R: [1.8, 0.2, -2.0],
+                    C: [0.0, 0.2, -2.4],
+                    W: [0.55, -0.3, -2.35],
+                    Ls: [-2.5, 0.2, 0.0],
+                    Rs: [2.5, 0.2, 0.0],
+                    Lb: [-1.8, 0.3, 2.1],
+                    Rb: [1.8, 0.3, 2.1]
+                }
+            };
+
+        const scene = new window.ResonanceAudio(offlineCtx);
+        scene.setListenerPosition(0, 0, 0);
+        scene.setRoomProperties(
+            { width: cfg.width, height: cfg.height, depth: cfg.depth },
+            {
+                left: cfg.material,
+                right: cfg.material,
+                front: cfg.material,
+                back: cfg.material,
+                down: 'wood-panel',
+                up: 'acoustic-ceiling-tiles'
+            }
+        );
+
+        const splitter = offlineCtx.createChannelSplitter(2);
+        inputNode.connect(splitter);
+
+        const sources = {
+            L: scene.createSource({ position: cfg.speakers.L, gain: 0.65 }),
+            R: scene.createSource({ position: cfg.speakers.R, gain: 0.65 }),
+            C: scene.createSource({ position: cfg.speakers.C, gain: 0.55 }),
+            W: scene.createSource({ position: cfg.speakers.W, gain: 0.75 }),
+            Ls: scene.createSource({ position: cfg.speakers.Ls, gain: 0.42 }),
+            Rs: scene.createSource({ position: cfg.speakers.Rs, gain: 0.42 }),
+            Lb: scene.createSource({ position: cfg.speakers.Lb, gain: 0.36 }),
+            Rb: scene.createSource({ position: cfg.speakers.Rb, gain: 0.36 })
+        };
+
+        // Front L & R (>120Hz)
+        const frontHpL = offlineCtx.createBiquadFilter();
+        frontHpL.type = 'highpass';
+        frontHpL.frequency.value = 120;
+        const frontHpR = offlineCtx.createBiquadFilter();
+        frontHpR.type = 'highpass';
+        frontHpR.frequency.value = 120;
+        splitter.connect(frontHpL, 0);
+        splitter.connect(frontHpR, 1);
+        frontHpL.connect(sources.L.input);
+        frontHpR.connect(sources.R.input);
+
+        // Center (220Hz - 6.5kHz)
+        const centerSum = offlineCtx.createGain();
+        centerSum.gain.value = 0.5;
+        const centerHp = offlineCtx.createBiquadFilter();
+        centerHp.type = 'highpass';
+        centerHp.frequency.value = 220;
+        const centerLp = offlineCtx.createBiquadFilter();
+        centerLp.type = 'lowpass';
+        centerLp.frequency.value = 6500;
+        splitter.connect(centerSum, 0);
+        splitter.connect(centerSum, 1);
+        centerSum.connect(centerHp);
+        centerHp.connect(centerLp);
+        centerLp.connect(sources.C.input);
+
+        // Subwoofer / LFE (<120Hz)
+        const subSum = offlineCtx.createGain();
+        subSum.gain.value = 0.5;
+        const subLp = offlineCtx.createBiquadFilter();
+        subLp.type = 'lowpass';
+        subLp.frequency.value = 120;
+        splitter.connect(subSum, 0);
+        splitter.connect(subSum, 1);
+        subSum.connect(subLp);
+        subLp.connect(sources.W.input);
+
+        // Side Surrounds (Ls, Rs)
+        const invR = offlineCtx.createGain();
+        invR.gain.value = -1;
+        splitter.connect(invR, 1);
+        const invL = offlineCtx.createGain();
+        invL.gain.value = -1;
+        splitter.connect(invL, 0);
+
+        const lsSum = offlineCtx.createGain();
+        lsSum.gain.value = 0.5;
+        splitter.connect(lsSum, 0);
+        invR.connect(lsSum);
+
+        const rsSum = offlineCtx.createGain();
+        rsSum.gain.value = 0.5;
+        splitter.connect(rsSum, 1);
+        invL.connect(rsSum);
+
+        const lsDelay = offlineCtx.createDelay(0.05);
+        lsDelay.delayTime.value = 0.01;
+        const rsDelay = offlineCtx.createDelay(0.05);
+        rsDelay.delayTime.value = 0.01;
+
+        const lsLp = offlineCtx.createBiquadFilter();
+        lsLp.type = 'lowpass';
+        lsLp.frequency.value = 4500;
+        const rsLp = offlineCtx.createBiquadFilter();
+        rsLp.type = 'lowpass';
+        rsLp.frequency.value = 4500;
+
+        lsSum.connect(lsDelay);
+        lsDelay.connect(lsLp);
+        lsLp.connect(sources.Ls.input);
+
+        rsSum.connect(rsDelay);
+        rsDelay.connect(rsLp);
+        rsLp.connect(sources.Rs.input);
+
+        // Back Surrounds (Lb, Rb)
+        const lbDelay = offlineCtx.createDelay(0.05);
+        lbDelay.delayTime.value = 0.022;
+        const rbDelay = offlineCtx.createDelay(0.05);
+        rbDelay.delayTime.value = 0.022;
+
+        const lbLp = offlineCtx.createBiquadFilter();
+        lbLp.type = 'lowpass';
+        lbLp.frequency.value = 2800;
+        const rbLp = offlineCtx.createBiquadFilter();
+        rbLp.type = 'lowpass';
+        rbLp.frequency.value = 2800;
+
+        splitter.connect(lbDelay, 0);
+        lbDelay.connect(lbLp);
+        lbLp.connect(sources.Lb.input);
+
+        splitter.connect(rbDelay, 1);
+        rbDelay.connect(rbLp);
+        rbLp.connect(sources.Rb.input);
+
+        return scene.output;
+    } catch (err) {
+        console.warn('Offline Resonance setup failed, falling back to stereo:', err);
+        return inputNode;
+    }
+}
+
+        // Spatial Audio Offline Processing
+        if (currentSpatialMode === '8d') {
             if (isRenderAborted) return;
             updateBackgroundJob(75, 'Rendering 360° spatial orbit...');
             const panner = offlineCtx.createPanner();
@@ -1098,6 +1570,14 @@ btnStartRender.addEventListener('click', async () => {
 
             lastNode.connect(panner);
             lastNode = panner;
+        } else if (currentSpatialMode === 'surround') {
+            if (isRenderAborted) return;
+            updateBackgroundJob(75, 'Rendering 3D virtual surround...');
+            lastNode = applyOfflineSurround(offlineCtx, lastNode);
+        } else if (currentSpatialMode === 'resonance') {
+            if (isRenderAborted) return;
+            updateBackgroundJob(75, 'Rendering Google Resonance room...');
+            lastNode = applyOfflineResonance(offlineCtx, lastNode);
         }
 
         // Dynamics Compressor to Prevent Distortion/Clipping
@@ -1257,7 +1737,8 @@ const TICK_INTERACTIVE_SELECTORS = [
     '.m3-pill-btn', '.m3-icon-btn', '.m3-fab', '.theme-chip',
     '.main-theme-chip', '.accent-chip', '.style-chip',
     '.design-style-chip', '.chip', '[role="button"]', '[role="tab"]',
-    '.seek-slider', '.volume-slider', '.speed-slider'
+    '.seek-slider', '.volume-slider', '.speed-slider', '.spatial-option-btn',
+    '#btnOpenResonanceEditor', '.res-material-chip'
 ].join(',');
 
 document.body.addEventListener('click', (e) => {
