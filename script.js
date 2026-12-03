@@ -2,6 +2,8 @@
 const JSDELIVR_BASE = "https://cdn.jsdelivr.net/gh/sonip362/Video@main/Music/";
 const GITHUB_RAW_BASE = "https://raw.githubusercontent.com/sonip362/Video/main/Music/";
 const GITHUB_BASE = JSDELIVR_BASE; // Default to JSDelivr global edge CDN
+const MUSIC_JSON_RAW_URL = "https://raw.githubusercontent.com/sonip362/Video/main/music.json";
+const MUSIC_JSON_CDN_URL = "https://cdn.jsdelivr.net/gh/sonip362/Video@main/music.json";
 const JAMENDO_CLIENT_ID = "8dc02fdd";
 
 // Track list extracted directly from MP3 files or Jamendo API
@@ -412,9 +414,94 @@ function getCanonicalTrackKey(filename) {
         .replace(/[^a-z0-9]/g, '');
 }
 
-// Load MP3 tracks dynamically in batches of 5 with pipelined streaming
+// Fetch prebuilt music.json metadata from the GitHub repository (CDN + Raw in parallel)
+async function fetchMusicJsonTracks() {
+    const urls = [MUSIC_JSON_CDN_URL, MUSIC_JSON_RAW_URL];
+
+    const fetchFromUrl = async (url) => {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+        try {
+            const res = await fetch(url, {
+                cache: 'no-cache',
+                signal: controller ? controller.signal : undefined
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            const rawTracks = Array.isArray(data) ? data : (Array.isArray(data?.tracks) ? data.tracks : null);
+            if (rawTracks && rawTracks.length > 0) {
+                return rawTracks;
+            }
+            throw new Error('Empty tracks array');
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    };
+
+    try {
+        return await Promise.any(urls.map(fetchFromUrl));
+    } catch (e) {
+        return null;
+    }
+}
+
+// Load MP3 tracks from GitHub music.json, with fallback to /api/tracks & ID3 tag scanning
 async function loadMP3Tracks() {
     const currentToken = ++mp3LoadToken;
+    showSpinner("Loading music library...");
+
+    // 1. Try fetching prebuilt music.json from the GitHub repository
+    const jsonTracks = await fetchMusicJsonTracks();
+    if (currentToken !== mp3LoadToken || currentSource !== 'local') return;
+
+    if (jsonTracks && jsonTracks.length > 0) {
+        const seenKeys = new Set();
+        playlist = [];
+
+        for (const item of jsonTracks) {
+            const filename = (item.file || item.id || '').normalize('NFC');
+            if (!filename) continue;
+            const key = getCanonicalTrackKey(filename);
+            if (!key || seenKeys.has(key)) continue;
+            seenKeys.add(key);
+
+            const encodedFilename = encodeURIComponent(filename);
+            const fallback = fallbackMetadataFromFilename(filename);
+            const trackMeta = {
+                id: item.id || filename,
+                file: filename,
+                streamUrl: item.streamUrl || (JSDELIVR_BASE + encodedFilename),
+                rawUrl: item.rawUrl || (GITHUB_RAW_BASE + encodedFilename),
+                title: item.title || fallback.title,
+                artist: item.artist || fallback.artist,
+                ...(item.album ? { album: item.album } : {}),
+                duration: item.duration || "0:00",
+                ...(item.durationSeconds ? { durationSeconds: item.durationSeconds } : {}),
+                ...(item.size ? { size: item.size } : {})
+            };
+
+            mp3MetadataCache.set(filename, trackMeta);
+            playlist.push(trackMeta);
+        }
+
+        sortPlaylistTracks();
+        generateShuffleOrder();
+
+        if (playlist.length > 0 && !currentPlayingTrack) {
+            loadTrack(0);
+        }
+
+        renderPlaylist(searchInput.value);
+        if (trackCountBadge) {
+            trackCountBadge.textContent = `${playlist.length} track${playlist.length !== 1 ? 's' : ''}`;
+        }
+
+        isLoadingMP3Batch = false;
+        hideSpinner(true);
+        return;
+    }
+
+    // 2. Fallback: scan filenames from /api/tracks, GitHub Contents API, or DEFAULT_MP3_FILES
     showSpinner("Reading MP3 metadata tags...");
     const seenKeys = new Set();
     const uniqueFiles = [];
@@ -429,7 +516,7 @@ async function loadMP3Tracks() {
         }
     }
 
-    // 1. Try local server endpoint /api/tracks
+    // Try local server endpoint /api/tracks
     let serverSuccess = false;
     try {
         const res = await fetch('/api/tracks');
@@ -442,7 +529,7 @@ async function loadMP3Tracks() {
         }
     } catch (e) { }
 
-    // 2. If server API didn't return tracks, query direct GitHub Repository Contents API
+    // If server API didn't return tracks, query direct GitHub Repository Contents API
     if (!serverSuccess || uniqueFiles.length === 0) {
         try {
             const ghRes = await fetch('https://api.github.com/repos/sonip362/Video/contents/Music');
@@ -651,7 +738,7 @@ if (btnRefreshTracks) {
         if (currentSource === 'local') {
             mp3MetadataCache.clear();
             loadMP3Tracks();
-            showToast("Syncing MP3 Tracks", "Reading metadata in batches...", false);
+            showToast("Syncing Tracks", "Loading metadata from repository...", false);
         } else {
             fetchJamendoTracks(currentSource, searchInput.value);
             showToast("Refreshing Jamendo", "Fetching latest Jamendo tracks...", false);
