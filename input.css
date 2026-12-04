@@ -3788,6 +3788,64 @@ html[data-theme="dark"] .res-room-readout {
     color: var(--text-secondary);
 }
 
+.res-canvas-tools {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+}
+
+.res-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 11px;
+    background-color: var(--bg-secondary);
+    border: 1.5px solid var(--border-color);
+    border-radius: 9999px;
+    color: var(--text-secondary);
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    transition: transform 0.2s var(--md-sys-motion-spring), background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.res-tool-btn:hover:not(.active) {
+    background-color: var(--light-blue-bg);
+    border-color: var(--border-active);
+    color: var(--text-primary);
+}
+
+.res-tool-btn.active {
+    background-color: var(--cyan-primary);
+    border-color: var(--cyan-primary);
+    color: var(--text-on-accent);
+    font-weight: 700;
+}
+
+.res-tool-btn:active {
+    transform: scale(0.96);
+}
+
+html[data-theme="dark"] .res-tool-btn {
+    background-color: var(--bg-secondary);
+    border-color: var(--border-color);
+    color: var(--text-secondary);
+}
+
+html[data-theme="dark"] .res-tool-btn:hover:not(.active) {
+    background-color: var(--bg-active);
+    border-color: var(--border-active);
+    color: var(--text-primary);
+}
+
+html[data-theme="dark"] .res-tool-btn.active {
+    background-color: var(--cyan-primary);
+    border-color: var(--cyan-primary);
+    color: var(--text-on-accent);
+}
+
 .res-sliders-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

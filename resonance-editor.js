@@ -34,11 +34,23 @@
     const heightSlider = document.getElementById('resHeightSlider');
     const heightVal = document.getElementById('resHeightVal');
 
+    const btnSymV = document.getElementById('btnResSymV');
+    const btnSymH = document.getElementById('btnResSymH');
+    const btnOrbitCCW = document.getElementById('btnResOrbitCCW');
+    const btnOrbitCW = document.getElementById('btnResOrbitCW');
+
     const materialChips = document.querySelectorAll('.res-material-chip[data-material]');
+
+    const HORIZ_PAIR = { L: 'R', R: 'L', Ls: 'Rs', Rs: 'Ls', Lb: 'Rb', Rb: 'Lb' };
+    const VERT_PAIR = { L: 'Lb', Lb: 'L', R: 'Rb', Rb: 'R' };
 
     let draggingSpeaker = null;
     let activePointerId = null;
     let lastLayout = null;
+    let symVertical = false;
+    let symHorizontal = false;
+    let orbitDirection = 0; // 0 = off, 1 = clockwise, -1 = anticlockwise
+    let orbitTimer = null;
 
     function getEngine() {
         return window.SpatialEngines && window.SpatialEngines['resonance']
@@ -78,10 +90,10 @@
         };
     }
 
-    function setConfigSafe(partial) {
+    function setConfigSafe(partial, options) {
         const engine = getEngine();
         if (engine && typeof engine.setConfig === 'function') {
-            engine.setConfig(partial);
+            engine.setConfig(partial, options);
         }
     }
 
@@ -313,6 +325,48 @@
 
         ctx.restore();
 
+        // Symmetry guide lines
+        if (symVertical || symHorizontal) {
+            ctx.save();
+            ctx.setLineDash([5, 4]);
+            ctx.strokeStyle = colors.accent;
+            ctx.lineWidth = 1.5;
+            if (symVertical) {
+                ctx.beginPath();
+                ctx.moveTo(layout.centerX, layout.roomTop);
+                ctx.lineTo(layout.centerX, layout.roomTop + layout.roomH);
+                ctx.stroke();
+            }
+            if (symHorizontal) {
+                ctx.beginPath();
+                ctx.moveTo(layout.roomLeft, layout.centerY);
+                ctx.lineTo(layout.roomLeft + layout.roomW, layout.centerY);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        // Symmetry guide lines
+        if (symVertical || symHorizontal) {
+            ctx.save();
+            ctx.setLineDash([5, 4]);
+            ctx.strokeStyle = colors.accent;
+            ctx.lineWidth = 1.5;
+            if (symVertical) {
+                ctx.beginPath();
+                ctx.moveTo(layout.centerX, layout.roomTop);
+                ctx.lineTo(layout.centerX, layout.roomTop + layout.roomH);
+                ctx.stroke();
+            }
+            if (symHorizontal) {
+                ctx.beginPath();
+                ctx.moveTo(layout.roomLeft, layout.centerY);
+                ctx.lineTo(layout.roomLeft + layout.roomW, layout.centerY);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
         // Room border
         ctx.strokeStyle = colors.borderActive;
         ctx.lineWidth = 2;
@@ -411,11 +465,30 @@
             if (draggingSpeaker) {
                 const meters = canvasToMeters(pt.cx, pt.cy, lastLayout);
                 const curY = cfg.speakers[draggingSpeaker][1];
-                setConfigSafe({
-                    speakers: {
-                        [draggingSpeaker]: [meters.x, curY, meters.z]
+                const nextSpeakers = {
+                    [draggingSpeaker]: clampSpeakerPos([meters.x, curY, meters.z], cfg.width, cfg.depth)
+                };
+
+                const hPartner = symVertical ? HORIZ_PAIR[draggingSpeaker] : null;
+                const vPartner = symHorizontal ? VERT_PAIR[draggingSpeaker] : null;
+
+                if (hPartner) {
+                    const hY = cfg.speakers[hPartner][1];
+                    nextSpeakers[hPartner] = clampSpeakerPos([-meters.x, hY, meters.z], cfg.width, cfg.depth);
+                }
+                if (vPartner) {
+                    const vY = cfg.speakers[vPartner][1];
+                    nextSpeakers[vPartner] = clampSpeakerPos([meters.x, vY, -meters.z], cfg.width, cfg.depth);
+                }
+                if (hPartner && vPartner) {
+                    const diagPartner = VERT_PAIR[hPartner];
+                    if (diagPartner) {
+                        const dY = cfg.speakers[diagPartner][1];
+                        nextSpeakers[diagPartner] = clampSpeakerPos([-meters.x, dY, -meters.z], cfg.width, cfg.depth);
                     }
-                });
+                }
+
+                setConfigSafe({ speakers: nextSpeakers }, { skipSave: true });
                 drawRoom();
                 return;
             }
@@ -436,6 +509,7 @@
             draggingSpeaker = null;
             activePointerId = null;
             canvas.style.cursor = 'default';
+            setConfigSafe({}, { skipSave: false });
             drawRoom();
         };
 
@@ -482,8 +556,131 @@
         });
     });
 
+    let orbitLastTime = 0;
+    let orbitLastDraw = 0;
+
+    function updateOrbitButtons() {
+        if (btnOrbitCW) btnOrbitCW.classList.toggle('active', orbitDirection === 1);
+        if (btnOrbitCCW) btnOrbitCCW.classList.toggle('active', orbitDirection === -1);
+    }
+
+    function stopOrbit() {
+        const wasActive = orbitDirection !== 0 || orbitTimer !== null;
+        orbitDirection = 0;
+        if (orbitTimer !== null) {
+            cancelAnimationFrame(orbitTimer);
+            orbitTimer = null;
+        }
+        orbitLastTime = 0;
+        const engine = getEngine();
+        if (engine && typeof engine.setOrbitFocus === 'function') {
+            engine.setOrbitFocus(false);
+        }
+        if (wasActive) {
+            setConfigSafe({}, { skipSave: false });
+        }
+        updateOrbitButtons();
+    }
+
+    function orbitFrame(now) {
+        if (orbitDirection === 0) {
+            stopOrbit();
+            return;
+        }
+        const resModeBtn = document.querySelector('#spatialModal .spatial-option-btn[data-spatial-mode="resonance"]');
+        if (resModeBtn && !resModeBtn.classList.contains('active')) {
+            stopOrbit();
+            return;
+        }
+
+        if (!orbitLastTime) orbitLastTime = now;
+        const dt = Math.min(0.05, Math.max(0.001, (now - orbitLastTime) / 1000));
+        orbitLastTime = now;
+
+        const cfg = getConfigSafe();
+        // Match Mode 1 (8D Orbit) slow, smooth angular speed (~0.40 rad/s)
+        const dTheta = orbitDirection * 0.40 * dt;
+        const cos = Math.cos(dTheta);
+        const sin = Math.sin(dTheta);
+        const maxX = Math.max(0.2, cfg.width / 2 - 0.25);
+        const maxZ = Math.max(0.2, cfg.depth / 2 - 0.25);
+
+        const nextSpeakers = {};
+        for (const k of SPEAKER_KEYS) {
+            const pos = cfg.speakers[k];
+            const x = pos[0];
+            const z = pos[2];
+            const nx = x * cos - z * sin;
+            const nz = x * sin + z * cos;
+            nextSpeakers[k] = [
+                clamp(nx, -maxX, maxX),
+                typeof pos[1] === 'number' ? pos[1] : 0.2,
+                clamp(nz, -maxZ, maxZ)
+            ];
+        }
+
+        setConfigSafe({ speakers: nextSpeakers }, { skipSave: true });
+        const engine = getEngine();
+        if (engine && typeof engine.setOrbitFocus === 'function') {
+            engine.setOrbitFocus(true);
+        }
+        if (modal && modal.classList.contains('show') && now - orbitLastDraw >= 33) {
+            orbitLastDraw = now;
+            drawRoom();
+        }
+
+        orbitTimer = requestAnimationFrame(orbitFrame);
+    }
+
+    function toggleOrbit(targetDir) {
+        if (orbitDirection === targetDir) {
+            stopOrbit();
+            return;
+        }
+        orbitDirection = targetDir;
+        orbitLastTime = 0;
+        orbitLastDraw = 0;
+        updateOrbitButtons();
+        if (orbitTimer === null) {
+            orbitTimer = requestAnimationFrame(orbitFrame);
+        }
+    }
+
+    if (btnSymV) {
+        btnSymV.addEventListener('click', () => {
+            symVertical = !symVertical;
+            btnSymV.classList.toggle('active', symVertical);
+            drawRoom();
+        });
+    }
+
+    if (btnSymH) {
+        btnSymH.addEventListener('click', () => {
+            symHorizontal = !symHorizontal;
+            btnSymH.classList.toggle('active', symHorizontal);
+            drawRoom();
+        });
+    }
+
+    if (btnOrbitCW) {
+        btnOrbitCW.addEventListener('click', () => toggleOrbit(1));
+    }
+
+    if (btnOrbitCCW) {
+        btnOrbitCCW.addEventListener('click', () => toggleOrbit(-1));
+    }
+
+    document.querySelectorAll('#spatialModal .spatial-option-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            if (btn.dataset.spatialMode !== 'resonance') {
+                stopOrbit();
+            }
+        });
+    });
+
     if (btnReset) {
         btnReset.addEventListener('click', () => {
+            stopOrbit();
             const engine = getEngine();
             if (engine && typeof engine.resetConfig === 'function') {
                 engine.resetConfig();

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'streamer-pwa-v32';
+const CACHE_NAME = 'streamer-pwa-v35';
 
 // Resolve base URLs relative to the Service Worker's own location (self.location)
 // This guarantees seamless caching whether hosted at domain root or in a GitHub Pages subdirectory.

@@ -146,24 +146,39 @@
     let sources = {};
     let isAvailable = false;
     let isEnabled = false;
+    let lastRoomKey = '';
+    const BASE_GAINS = {
+        L: 0.65,
+        R: 0.65,
+        C: 0.55,
+        W: 0.75,
+        Ls: 0.42,
+        Rs: 0.42,
+        Lb: 0.36,
+        Rb: 0.36
+    };
 
     function applyConfigToScene() {
         if (!scene) return;
-        scene.setRoomProperties(
-            {
-                width: currentConfig.width,
-                height: currentConfig.height,
-                depth: currentConfig.depth
-            },
-            {
-                left: currentConfig.material,
-                right: currentConfig.material,
-                front: currentConfig.material,
-                back: currentConfig.material,
-                down: 'wood-panel',
-                up: 'acoustic-ceiling-tiles'
-            }
-        );
+        const roomKey = `${currentConfig.width}|${currentConfig.height}|${currentConfig.depth}|${currentConfig.material}`;
+        if (roomKey !== lastRoomKey) {
+            lastRoomKey = roomKey;
+            scene.setRoomProperties(
+                {
+                    width: currentConfig.width,
+                    height: currentConfig.height,
+                    depth: currentConfig.depth
+                },
+                {
+                    left: currentConfig.material,
+                    right: currentConfig.material,
+                    front: currentConfig.material,
+                    back: currentConfig.material,
+                    down: 'wood-panel',
+                    up: 'acoustic-ceiling-tiles'
+                }
+            );
+        }
 
         for (const k of SPEAKER_KEYS) {
             const srcNode = sources[k];
@@ -181,6 +196,7 @@
             input = inputNode;
             output = outputNode;
             isEnabled = false;
+            lastRoomKey = '';
             currentConfig = loadSavedConfig();
 
             if (typeof window.ResonanceAudio !== 'function') {
@@ -353,8 +369,9 @@
             return cloneConfig(currentConfig);
         },
 
-        setConfig(partial) {
+        setConfig(partial, options) {
             const p = partial && typeof partial === 'object' ? partial : {};
+            const opts = options && typeof options === 'object' ? options : {};
             const mergedSpeakers = cloneSpeakers(currentConfig.speakers);
             if (p.speakers && typeof p.speakers === 'object') {
                 for (const k of SPEAKER_KEYS) {
@@ -372,7 +389,9 @@
                 speakers: mergedSpeakers
             };
             currentConfig = sanitizeConfig(merged);
-            saveConfig(currentConfig);
+            if (!opts.skipSave) {
+                saveConfig(currentConfig);
+            }
             applyConfigToScene();
             return cloneConfig(currentConfig);
         },
@@ -381,7 +400,33 @@
             currentConfig = sanitizeConfig(DEFAULT_CONFIG);
             saveConfig(currentConfig);
             applyConfigToScene();
+            this.setOrbitFocus(false);
             return cloneConfig(currentConfig);
+        },
+
+        setOrbitFocus(active) {
+            if (!scene) return;
+            const cPos = currentConfig.speakers.C || [0, 0.2, -2.4];
+            const cLen = Math.hypot(cPos[0], cPos[2]) || 1;
+            const fx = cPos[0] / cLen;
+            const fz = cPos[2] / cLen;
+
+            for (const k of SPEAKER_KEYS) {
+                const srcNode = sources[k];
+                const base = BASE_GAINS[k] || 0.5;
+                if (!srcNode || typeof srcNode.setGain !== 'function') continue;
+
+                if (!active) {
+                    srcNode.setGain(base);
+                } else {
+                    const pos = currentConfig.speakers[k];
+                    const len = Math.hypot(pos[0], pos[2]) || 1;
+                    const dot = (pos[0] * fx + pos[2] * fz) / len; // -1 (opposite side) .. +1 (active side)
+                    // Smooth cardioid head-shadow: active side 1.2x, opposite side drops to 0.10x
+                    const weight = 0.10 + 1.10 * Math.pow((dot + 1) * 0.5, 1.8);
+                    srcNode.setGain(base * weight);
+                }
+            }
         },
 
         onPlay() {},

@@ -1738,7 +1738,7 @@ const TICK_INTERACTIVE_SELECTORS = [
     '.main-theme-chip', '.accent-chip', '.style-chip',
     '.design-style-chip', '.chip', '[role="button"]', '[role="tab"]',
     '.seek-slider', '.volume-slider', '.speed-slider', '.spatial-option-btn',
-    '#btnOpenResonanceEditor', '.res-material-chip'
+    '#btnOpenResonanceEditor', '.res-material-chip', '.res-tool-btn'
 ].join(',');
 
 document.body.addEventListener('click', (e) => {
