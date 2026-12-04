@@ -1,135 +1,82 @@
-# 🎧 Streamer - Modern Web Audio & PWA Streaming Player
+# Streamer - Web Audio & PWA Music Player
 
-A modern, high-performance web audio player and installable Progressive Web App (PWA) featuring 8D Spatial Audio, real-time 5-Band Equalizer, algorithmic room reverb convolution, auto-drop hype detection, beat-synced sound effects, and seamless streaming from both local library files and Jamendo Music.
-
----
-
-## ✨ Key Features
-
-### 🎧 Advanced Web Audio Engine
-- **Dolby Atmos / 8D Spatial Audio**: Real-time 3D orbital HRTF panner node that oscillates on the X, Y, and Z axes (side-to-side, overhead, and depth) with built-in dynamic compressor protection to prevent distortion.
-- **Master Audio Routing Pipeline**: Unified EQ bus ensuring all audio effects (Equalizer and Reverb) apply seamlessly across both standard stereo and 8D spatial audio modes.
-- **5-Band Interactive Equalizer**: Real-time `BiquadFilterNode` frequency shaping (60Hz, 250Hz, 1kHz, 4kHz, 16kHz) with presets (*Flat*, *Bass Boost*, *Treble Boost*, *Vocal Boost*, *Rock*).
-- **Algorithmic Environmental Reverb**: Realistic room acoustic simulation (*Room*, *Studio*, *Hall*, *Arena*) generated via custom impulse response convolution, dynamic pre-delay (15ms–65ms), and wet/dry balancing.
-- **Crossfade Engine**: Configurable (0s to 5s) DJ-style smooth volume crossfading between track transitions.
-- **Variable Playback Speed**: Flexible speed control (0.5×, 0.75×, 1×, 1.25×, 1.5×, 2×).
-- **Live Canvas Waveform Visualizer**: Smooth animated audio visualizer synced to real-time frequency analysis.
+A lightweight, Material 3 Progressive Web App (PWA) for streaming and offline-rendering music with **4 selectable Spatial Audio modes**, a **7.1 Google Resonance Room Editor** (with live JS scripting), a **5-band Biquad Equalizer** with true bypass, **Algorithmic Reverb**, **gapless dual-deck Crossfade**, and a **Download Studio**.
 
 ---
 
-### 🎉 DJ Performance FX & Soundboard (Pure Web Audio Synthesis)
-- **Zero-Latency Synthesized SFX**: Handcrafted in pure Web Audio API code (no external MP3/audio files required):
-  - 👏 **Single Clap**: Tight, punchy rhythm clap.
-  - 🎉 **Cheer**: Layered crowd roar with resonant pitch sweeps.
-  - 👏 **Applause**: Multi-burst stadium handclaps.
-  - 📢 **DJ Air Horn**: Classic dual-sawtooth pitch-bending hype horn.
-  - 💥 **Sub Drop**: Heavy 160Hz ➔ 32Hz sub-bass impact drop.
-- **Auto DJ Drop Hype**: Real-time sub-bass transient monitor that automatically triggers a hype effect during sudden musical drops (with 25s–45s randomized cooldown).
-- **120 BPM Beat Clap Engine**: Steady, synchronized 120 BPM quarter-note handclap track that pauses and resumes cleanly with playback.
+## Key Features
+
+### Spatial Audio Engine (4 Modes)
+Tap the **8D / Spatial** button in the player or Download Studio to open the sliding bottom-sheet selector:
+1. **Pure Stereo (Off)** — Direct, uncolored stereo playback.
+2. **8D Orbit (`spatial-8d.js`)** — Smooth 360° HRTF `PannerNode` orbital sweep.
+3. **Virtual Surround (`spatial-surround.js`)** — Zero-timer native Web Audio **Mid/Side** upmix with center-anchored vocals/bass, wide HRTF Side panners, binaural crossfeed, and early room reflections.
+4. **Google Resonance Audio 7.1 (`spatial-resonance.js`)** — Full **7.1 virtual speaker array** (`L`, `R`, `C`, `W` Subwoofer, `Ls`, `Rs`, `Lb`, `Rb`) inside a modeled acoustic room via `resonance-audio.min.js`.
+
+### Interactive 7.1 Resonance Room Editor (`resonance-editor.js`)
+Open **Customize Room Acoustics** to tweak Google Resonance live while music keeps playing:
+- **2D Top-Down Room Canvas**: Drag any of the 8 virtual speakers (`L`, `R`, `C`, `W`, `Ls`, `Rs`, `Lb`, `Rb`) around the listener in real time.
+- **Symmetry Toggles (`V-Sym` / `H-Sym`)**: Toggle vertical and horizontal symmetry lines to mirror speaker positions symmetrically while dragging.
+- **Center Orbit (`Orbit CCW` / `Orbit CW`)**: Slowly orbit all 8 speakers around the listener with a directional 8D ear-to-ear sweep.
+- **Room Dimensions & Wall Materials**: Live sliders for Width (`2–20m`), Depth (`2–20m`), Height (`2–12m`) and wall material presets (`Wood`, `Curtain`, `Brick`, `Marble`, `Glass`, `Acoustic`).
+- **Live JS Scripting (`Script`)**: Run custom JavaScript snippets to configure room dimensions, per-wall materials, and 7.1 speaker coordinates — see [SCRIPTING.md](SCRIPTING.md).
+
+### Core Audio & UI Pipeline
+- **5-Band Biquad Equalizer + True Bypass**: 60Hz, 250Hz, 1kHz, 4kHz, 16kHz bands with presets and an M3 toggle switch that genuinely disconnects the filter chain when bypassed.
+- **Algorithmic Room Reverb**: Cached impulse response convolution (*Room*, *Studio*, *Hall*, *Arena*) with wet/dry routing.
+- **Dual-Deck Crossfade (`deckA` / `deckB`)**: Configurable 0s–5s overlapping track transitions with preloading.
+- **Variable Playback Speed**: 0.5× to 2× speed control.
+- **16-Bar GPU CSS Equalizer**: Zero-rAF, hardware-composited `scaleY()` visualizer bars.
+- **Tick Sound & Haptic Feedback**: Isolated Web Audio tick sound + `navigator.vibrate()` haptics on interactive controls and slider drags.
+- **Download Studio (`download.html` / `download.js`)**: Full parity for live preview and `OfflineAudioContext` `.wav` export across EQ, Reverb, Speed, and all 3 spatial modes.
+- **Music Sources**: Prebuilt `music.json` metadata from GitHub/jsDelivr (with `/api/tracks` & ID3 fallback) plus Jamendo API streaming.
+- **Base-Path-Aware PWA (`sw.js` & `manifest.json`)**: Works seamlessly at domain root (`localhost`) and GitHub Pages subdirectories (`/Streamer/`).
 
 ---
 
-### 📱 Modern UI & PWA (Installable)
-- **Progressive Web App (PWA)**: Includes `manifest.json` and Service Worker (`sw.js`) for offline asset caching and desktop/mobile installation.
-- **Responsive Mobile Interface**: Compact, icon-driven controls, slide-down audio settings drawer, and touch-friendly UI designed with Tailwind CSS v4.
-- **Dual Music Sources**:
-  - **Local Library**: Streams audio tracks directly from the local `Music/` directory via Node.js range requests.
-  - **Jamendo API Integration**: Explore and stream trending CC-licensed music tracks online.
-- **8D Audio Exporter / Converter**: Renders tracks with offline spatial audio processing and allows downloading the processed 8D `.wav` file.
+## Getting Started
+
+1. **Clone & install:**
+   ```bash
+   git clone https://github.com/sonip362/Streamer.git
+   cd Streamer
+   npm install
+   ```
+2. **Build Tailwind CSS (if editing `input.css`):**
+   ```bash
+   npm run build:css
+   ```
+3. **Run locally:**
+   ```bash
+   npm start
+   # or for static PWA testing:
+   python -m http.server 3000
+   ```
+   Open `http://localhost:3000`.
 
 ---
 
-## 🚀 Getting Started
+## Project Structure
 
-### 1. Prerequisites
-- [Node.js](https://nodejs.org/) (v16 or higher recommended)
-- npm (bundled with Node.js)
-
-### 2. Installation
-Clone the repository and install dependencies:
-```bash
-git clone https://github.com/sonip362/Streamer.git
-cd Streamer
-npm install
-```
-
-### 3. Add Local Music (Optional)
-Place your `.mp3`, `.wav`, or `.m4a` music files into the `Music/` folder in the project root.
-
-### 4. Build Styles (Tailwind CSS v4)
-Compile the Tailwind stylesheet:
-```bash
-npm run build:css
-```
-*(Or keep it watching for changes during development with `npm run watch:css`)*
-
-### 5. Start the Server
-```bash
-npm start
-```
-Open your browser and navigate to:
-```
-http://localhost:3000
-```
-
----
-
-## 🗂️ Project Structure
-
-```
-├── Music/               # Local audio files directory
-├── icons/               # PWA icons (192x192, 512x512)
-├── index.html           # Main application interface & audio settings drawer
-├── input.css            # Tailwind CSS v4 source styles
-├── style.css            # Compiled production stylesheet
-├── script.js            # Web Audio graph, playback engine, SFX synthesizer & UI logic
-├── server.js            # Express server with HTTP byte-range audio streaming
-├── sw.js                # Service Worker for offline caching & PWA support
-├── manifest.json        # Web App Manifest
-├── package.json         # Project scripts and dependencies
-└── README.md            # Documentation
+```text
+├── index.html            # Main player UI, spatial bottom sheet & Resonance editors
+├── download.html         # Download Studio UI with full spatial parity
+├── input.css             # Tailwind CSS v4 source styles (zero gradients)
+├── style.css             # Compiled stylesheet
+├── script.js             # Main player engine, music.json loader, EQ/Reverb/Crossfade
+├── download.js           # Download Studio live preview & OfflineAudioContext WAV renderer
+├── spatial-8d.js         # 8D Orbit spatial engine
+├── spatial-surround.js   # Mid/Side Virtual Surround engine
+├── spatial-resonance.js  # Google Resonance Audio 7.1 engine & room config
+├── resonance-editor.js   # Interactive 2D room canvas, symmetry, orbit & JS scripting
+├── sw.js                 # Base-path-aware Service Worker
+├── manifest.json         # Base-path-aware Web App Manifest
+├── server.js             # Optional Express dev server with Range streaming
+├── SCRIPTING.md          # Resonance JS Scripting API reference & examples
+└── README.md             # Project documentation
 ```
 
 ---
 
-## 🎛️ Audio Pipeline Architecture
-
-```
-                  ┌────────────────────────┐
-                  │   HTML5 Audio Source   │
-                  └───────────┬────────────┘
-                              │
-                  ┌───────────▼────────────┐
-                  │   5-Band Biquad EQ     │
-                  └───────────┬────────────┘
-                              │
-                  ┌───────────▼────────────┐
-                  │    Master EQ Bus       │
-                  └─────┬────────────┬─────┘
-                        │            │
-         ┌──────────────┴──────┐     │
-         ▼                     ▼     ▼
-  ┌──────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
-  │ Dry Stereo   │     │ 8D Spatial Orbit     │   │ Algorithmic Reverb       │
-  │ Gain Node    │     │ (HRTF 3D Panner Node)│   │ (Pre-delay + Convolver)  │
-  └──────┬───────┘     └──────────┬───────────┘   └────────────┬─────────────┘
-         │                        │                            │
-         │             ┌──────────▼───────────┐                │
-         │             │ Compressor + Gain    │                │
-         │             └──────────┬───────────┘                │
-         │                        │                            │
-         └────────────────┐       │       ┌────────────────────┘
-                          ▼       ▼       ▼
-                       ┌─────────────────────┐
-                       │  Analyser Node      │
-                       └──────────┬──────────┘
-                                  ▼
-                       ┌─────────────────────┐
-                       │ Audio Destination   │
-                       └─────────────────────┘
-```
-
----
-
-## 📄 License
+## License
 This project is licensed under the [MIT License](LICENSE).

@@ -994,6 +994,9 @@ document.addEventListener('keydown', (e) => {
         closeSpatialModal();
         if (typeof window.closeResonanceEditor === 'function') {
             window.closeResonanceEditor();
+        }
+        if (typeof window.closeResonanceScriptModal === 'function') {
+            window.closeResonanceScriptModal();
         } else {
             const resModal = document.getElementById('resonanceEditorModal');
             if (resModal && resModal.classList.contains('show')) {
@@ -1738,7 +1741,8 @@ const TICK_INTERACTIVE_SELECTORS = [
     '.main-theme-chip', '.accent-chip', '.style-chip',
     '.design-style-chip', '.chip', '[role="button"]', '[role="tab"]',
     '.seek-slider', '.volume-slider', '.speed-slider', '.spatial-option-btn',
-    '#btnOpenResonanceEditor', '.res-material-chip', '.res-tool-btn'
+    '#btnOpenResonanceEditor', '.res-material-chip', '.res-tool-btn',
+    '#btnResScripting', '#btnResScriptRun', '#btnResScriptTemplate', '#btnResScriptDone', '#btnResScriptClose'
 ].join(',');
 
 document.body.addEventListener('click', (e) => {

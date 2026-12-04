@@ -731,4 +731,310 @@
             drawRoom();
         }
     });
+
+    // =========================================================
+    // Resonance JS Scripting Modal
+    // =========================================================
+    const SCRIPT_STORAGE_KEY = 'streamer_resonance_script';
+    const scriptModal = document.getElementById('resonanceScriptModal');
+    const btnOpenScript = document.getElementById('btnResScripting');
+    const btnScriptClose = document.getElementById('btnResScriptClose');
+    const btnScriptDone = document.getElementById('btnResScriptDone');
+    const btnScriptTemplate = document.getElementById('btnResScriptTemplate');
+    const btnScriptRun = document.getElementById('btnResScriptRun');
+    const scriptInput = document.getElementById('resScriptInput');
+    const scriptStatus = document.getElementById('resScriptStatus');
+
+    const EXAMPLE_SCRIPT = [
+        '// Resonance 7.1 Live Script (see SCRIPTING.md)',
+        'setRoom(11, 14, 5.5); // width, depth, height (meters)',
+        '',
+        '// Uniform wall material OR per-wall materials:',
+        "setMaterials({",
+        "  left: 'wood-panel',",
+        "  right: 'wood-panel',",
+        "  front: 'curtain-heavy',",
+        "  back: 'brick-bare',",
+        "  down: 'parquet-on-concrete',",
+        "  up: 'acoustic-ceiling-tiles'",
+        '});',
+        '',
+        '// Position 7.1 speakers [x, y, z] around listener (0, 0, 0):',
+        'setSpeakers({',
+        '  L: [-2.4, 0.2, -2.6],',
+        '  R: [2.4, 0.2, -2.6],',
+        '  C: [0.0, 0.2, -3.0],',
+        '  W: [0.6, -0.4, -2.9],',
+        '  Ls: [-3.4, 0.3, 0.0],',
+        '  Rs: [3.4, 0.3, 0.0],',
+        '  Lb: [-2.4, 0.4, 2.8],',
+        '  Rb: [2.4, 0.4, 2.8]',
+        '});'
+    ].join('\n');
+
+    function setScriptStatus(msg, state) {
+        if (!scriptStatus) return;
+        scriptStatus.textContent = msg || '';
+        scriptStatus.classList.remove('success', 'error');
+        if (state === 'success' || state === 'error') {
+            scriptStatus.classList.add(state);
+        }
+    }
+
+    const VALID_MATERIALS = new Set([
+        'transparent', 'acoustic-ceiling-tiles', 'brick-bare', 'brick-painted',
+        'concrete-block-coarse', 'concrete-block-painted', 'curtain-heavy',
+        'fiber-glass-insulation', 'glass-thin', 'glass-thick', 'grass',
+        'linoleum-on-concrete', 'marble', 'metal', 'parquet-on-concrete',
+        'plaster-smooth', 'plywood-panel', 'polished-concrete-or-tile',
+        'sheetrock', 'water-or-ice-surface', 'wood-ceiling', 'wood-panel', 'uniform'
+    ]);
+    const VALID_WALLS = new Set(['left', 'right', 'front', 'back', 'down', 'up']);
+
+    function runResonanceScript(code) {
+        const trimmed = (code || '').trim();
+        if (!trimmed) {
+            setScriptStatus('Error: Script is empty.', 'error');
+            return;
+        }
+
+        const snapshot = getConfigSafe();
+        let mutationCount = 0;
+
+        const assertFinite = (val, label) => {
+            const n = Number(val);
+            if (!Number.isFinite(n)) {
+                throw new Error(`${label} must be a finite number (got "${val}").`);
+            }
+            return n;
+        };
+
+        const assertMaterial = (mat, label) => {
+            if (typeof mat !== 'string' || !VALID_MATERIALS.has(mat)) {
+                throw new Error(`Invalid ${label} "${mat}". See SCRIPTING.md for valid materials.`);
+            }
+        };
+
+        const assertPos = (pos, key) => {
+            if (!Array.isArray(pos) || pos.length < 3) {
+                throw new Error(`Speaker "${key}" requires [x, y, z] coordinates.`);
+            }
+            return [
+                assertFinite(pos[0], `${key}.x`),
+                assertFinite(pos[1], `${key}.y`),
+                assertFinite(pos[2], `${key}.z`)
+            ];
+        };
+
+        const api = {
+            setRoom(width, depth, height) {
+                const patch = {};
+                if (width !== undefined) {
+                    const w = assertFinite(width, 'width');
+                    if (w < 2 || w > 20) throw new Error(`Room width ${w}m out of range (2–20m).`);
+                    patch.width = w;
+                }
+                if (depth !== undefined) {
+                    const d = assertFinite(depth, 'depth');
+                    if (d < 2 || d > 20) throw new Error(`Room depth ${d}m out of range (2–20m).`);
+                    patch.depth = d;
+                }
+                if (height !== undefined) {
+                    const h = assertFinite(height, 'height');
+                    if (h < 2 || h > 12) throw new Error(`Room height ${h}m out of range (2–12m).`);
+                    patch.height = h;
+                }
+                if (Object.keys(patch).length === 0) {
+                    throw new Error('setRoom(width, depth, height) requires at least one argument.');
+                }
+                mutationCount++;
+                setConfigSafe(patch);
+            },
+            setMaterial(material) {
+                assertMaterial(material, 'material');
+                mutationCount++;
+                setConfigSafe({ material });
+            },
+            setMaterials(materials) {
+                if (!materials || typeof materials !== 'object' || Array.isArray(materials)) {
+                    throw new Error('setMaterials({...}) expects an object of wall materials.');
+                }
+                const keys = Object.keys(materials);
+                if (keys.length === 0) {
+                    throw new Error('setMaterials({...}) cannot be empty.');
+                }
+                for (const wall of keys) {
+                    if (!VALID_WALLS.has(wall)) {
+                        throw new Error(`Unknown wall "${wall}". Use: left, right, front, back, down, up.`);
+                    }
+                    assertMaterial(materials[wall], `materials.${wall}`);
+                }
+                mutationCount++;
+                setConfigSafe({ materials });
+            },
+            setSpeaker(key, x, y, z) {
+                if (!SPEAKER_KEYS.includes(key)) {
+                    throw new Error(`Unknown speaker "${key}". Use: ${SPEAKER_KEYS.join(', ')}.`);
+                }
+                const cur = getConfigSafe().speakers[key] || [0, 0.2, 0];
+                const pos = Array.isArray(x)
+                    ? assertPos(x, key)
+                    : [
+                        x !== undefined ? assertFinite(x, `${key}.x`) : cur[0],
+                        y !== undefined ? assertFinite(y, `${key}.y`) : cur[1],
+                        z !== undefined ? assertFinite(z, `${key}.z`) : cur[2]
+                    ];
+                mutationCount++;
+                setConfigSafe({ speakers: { [key]: pos } });
+            },
+            setSpeakers(speakers) {
+                if (!speakers || typeof speakers !== 'object' || Array.isArray(speakers)) {
+                    throw new Error('setSpeakers({...}) expects an object mapping speaker keys to [x, y, z].');
+                }
+                const validated = {};
+                const keys = Object.keys(speakers);
+                if (keys.length === 0) {
+                    throw new Error('setSpeakers({...}) cannot be empty.');
+                }
+                for (const key of keys) {
+                    if (!SPEAKER_KEYS.includes(key)) {
+                        throw new Error(`Unknown speaker "${key}". Use: ${SPEAKER_KEYS.join(', ')}.`);
+                    }
+                    validated[key] = assertPos(speakers[key], key);
+                }
+                mutationCount++;
+                setConfigSafe({ speakers: validated });
+            },
+            setConfig(partial) {
+                if (!partial || typeof partial !== 'object' || Array.isArray(partial)) {
+                    throw new Error('setConfig({...}) expects a config object.');
+                }
+                if (partial.material !== undefined) assertMaterial(partial.material, 'material');
+                if (partial.materials !== undefined) {
+                    for (const wall of Object.keys(partial.materials || {})) {
+                        if (!VALID_WALLS.has(wall)) throw new Error(`Unknown wall "${wall}".`);
+                        assertMaterial(partial.materials[wall], `materials.${wall}`);
+                    }
+                }
+                if (partial.speakers !== undefined) {
+                    for (const key of Object.keys(partial.speakers || {})) {
+                        if (!SPEAKER_KEYS.includes(key)) throw new Error(`Unknown speaker "${key}".`);
+                        assertPos(partial.speakers[key], key);
+                    }
+                }
+                mutationCount++;
+                setConfigSafe(partial);
+            },
+            getConfig() {
+                return getConfigSafe();
+            },
+            reset() {
+                mutationCount++;
+                const engine = getEngine();
+                if (engine && typeof engine.resetConfig === 'function') {
+                    engine.resetConfig();
+                } else {
+                    setConfigSafe(DEFAULT_CONFIG);
+                }
+            }
+        };
+
+        try {
+            stopOrbit();
+            const fn = new Function(
+                'setRoom',
+                'setMaterial',
+                'setMaterials',
+                'setSpeaker',
+                'setSpeakers',
+                'setConfig',
+                'getConfig',
+                'reset',
+                'resonance',
+                '"use strict";\n' + code
+            );
+            fn(
+                api.setRoom,
+                api.setMaterial,
+                api.setMaterials,
+                api.setSpeaker,
+                api.setSpeakers,
+                api.setConfig,
+                api.getConfig,
+                api.reset,
+                api
+            );
+            if (mutationCount === 0) {
+                throw new Error('No Resonance changes made. Call setRoom(), setMaterial(), or setSpeakers().');
+            }
+            try {
+                localStorage.setItem(SCRIPT_STORAGE_KEY, code);
+            } catch (e) {}
+            syncUIFromConfig();
+            drawRoom();
+            setScriptStatus(`Applied live (${mutationCount} update${mutationCount > 1 ? 's' : ''}).`, 'success');
+        } catch (err) {
+            // Atomic rollback so partial/invalid scripts never leave half-applied state
+            setConfigSafe(snapshot);
+            syncUIFromConfig();
+            drawRoom();
+            setScriptStatus(`Error: ${err.message}`, 'error');
+        }
+    }
+
+    window.openResonanceScriptModal = function openResonanceScriptModal() {
+        if (typeof window.setSpatialMode === 'function') {
+            window.setSpatialMode('resonance');
+        }
+        if (scriptInput && !scriptInput.value.trim()) {
+            let saved = '';
+            try {
+                saved = localStorage.getItem(SCRIPT_STORAGE_KEY) || '';
+            } catch (e) {}
+            scriptInput.value = saved || EXAMPLE_SCRIPT;
+        }
+        setScriptStatus('', '');
+        if (scriptModal) {
+            scriptModal.style.display = 'flex';
+            void scriptModal.offsetHeight;
+            scriptModal.classList.add('show');
+        }
+    };
+
+    window.closeResonanceScriptModal = function closeResonanceScriptModal() {
+        if (scriptModal) {
+            scriptModal.classList.remove('show');
+            setTimeout(() => {
+                if (!scriptModal.classList.contains('show')) {
+                    scriptModal.style.display = 'none';
+                }
+            }, 300);
+        }
+    };
+
+    if (btnOpenScript) {
+        btnOpenScript.addEventListener('click', () => {
+            window.openResonanceScriptModal();
+        });
+    }
+    if (btnScriptClose) btnScriptClose.addEventListener('click', window.closeResonanceScriptModal);
+    if (btnScriptDone) btnScriptDone.addEventListener('click', window.closeResonanceScriptModal);
+    if (scriptModal) {
+        scriptModal.addEventListener('click', (e) => {
+            if (e.target === scriptModal) {
+                window.closeResonanceScriptModal();
+            }
+        });
+    }
+    if (btnScriptTemplate && scriptInput) {
+        btnScriptTemplate.addEventListener('click', () => {
+            scriptInput.value = EXAMPLE_SCRIPT;
+            setScriptStatus('Loaded example script. Click Run & Apply.', '');
+        });
+    }
+    if (btnScriptRun && scriptInput) {
+        btnScriptRun.addEventListener('click', () => {
+            runResonanceScript(scriptInput.value);
+        });
+    }
 })();

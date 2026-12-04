@@ -687,7 +687,34 @@
 
                 <div class="res-editor-actions">
                     <button type="button" class="modal-cancel-btn res-reset-btn" id="btnResonanceReset">Reset</button>
+                    <button type="button" class="modal-cancel-btn res-script-btn" id="btnResScripting">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                        <span>Script</span>
+                    </button>
                     <button type="button" class="res-done-btn" id="btnResonanceDone">Done</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Resonance JS Scripting Modal -->
+    <div class="modal-backdrop" id="resonanceScriptModal" style="display: none;">
+        <div class="modal-card res-script-modal-card">
+            <div class="sheet-grab-bar"></div>
+            <div class="modal-header">
+                <div class="modal-title-group">
+                    <h3>Resonance JS Scripting</h3>
+                    <p>Run JS to set room size, wall materials &amp; 7.1 speakers</p>
+                </div>
+                <button class="modal-close-btn" id="btnResScriptClose" title="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <textarea id="resScriptInput" class="res-script-textarea" spellcheck="false" rows="10" placeholder="// See SCRIPTING.md for full API&#10;setRoom(10, 12, 5);&#10;setMaterial('marble');&#10;setSpeaker('W', 0, -0.4, -2.5);"></textarea>
+                <div class="res-script-status" id="resScriptStatus" aria-live="polite"></div>
+                <div class="res-editor-actions">
+                    <button type="button" class="modal-cancel-btn res-reset-btn" id="btnResScriptTemplate">Example</button>
+                    <button type="button" class="modal-cancel-btn res-reset-btn" id="btnResScriptDone">Close</button>
+                    <button type="button" class="res-done-btn" id="btnResScriptRun">Run &amp; Apply</button>
                 </div>
             </div>
         </div>

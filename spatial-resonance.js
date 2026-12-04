@@ -70,6 +70,7 @@
             height: cfg.height,
             depth: cfg.depth,
             material: cfg.material,
+            materials: cfg.materials ? { ...cfg.materials } : null,
             speakers: cloneSpeakers(cfg.speakers),
             leftPos: cfg.speakers.L.slice(),
             rightPos: cfg.speakers.R.slice()
@@ -88,12 +89,29 @@
         ];
     }
 
+    function sanitizeMaterials(rawMats, fallbackMat) {
+        if (!rawMats || typeof rawMats !== 'object') return null;
+        const walls = ['left', 'right', 'front', 'back', 'down', 'up'];
+        const out = {};
+        let hasAny = false;
+        for (const w of walls) {
+            if (VALID_MATERIALS.has(rawMats[w])) {
+                out[w] = rawMats[w];
+                hasAny = true;
+            } else {
+                out[w] = w === 'down' ? 'wood-panel' : (w === 'up' ? 'acoustic-ceiling-tiles' : fallbackMat);
+            }
+        }
+        return hasAny ? out : null;
+    }
+
     function sanitizeConfig(raw) {
         const src = raw && typeof raw === 'object' ? raw : {};
         const width = clamp(src.width ?? DEFAULT_CONFIG.width, 2, 20);
         const height = clamp(src.height ?? DEFAULT_CONFIG.height, 2, 12);
         const depth = clamp(src.depth ?? DEFAULT_CONFIG.depth, 2, 20);
         const material = VALID_MATERIALS.has(src.material) ? src.material : DEFAULT_CONFIG.material;
+        const materials = sanitizeMaterials(src.materials, material);
 
         const rawSpeakers = src.speakers && typeof src.speakers === 'object' ? src.speakers : {};
         // Backward compatibility with legacy leftPos/rightPos keys
@@ -105,7 +123,7 @@
             speakers[k] = sanitizeSpeakerPos(rawSpeakers[k], DEFAULT_CONFIG.speakers[k], width, height, depth);
         }
 
-        return { width, height, depth, material, speakers };
+        return { width, height, depth, material, materials, speakers };
     }
 
     function loadSavedConfig() {
@@ -160,7 +178,15 @@
 
     function applyConfigToScene() {
         if (!scene) return;
-        const roomKey = `${currentConfig.width}|${currentConfig.height}|${currentConfig.depth}|${currentConfig.material}`;
+        const wallMats = currentConfig.materials || {
+            left: currentConfig.material,
+            right: currentConfig.material,
+            front: currentConfig.material,
+            back: currentConfig.material,
+            down: 'wood-panel',
+            up: 'acoustic-ceiling-tiles'
+        };
+        const roomKey = `${currentConfig.width}|${currentConfig.height}|${currentConfig.depth}|${JSON.stringify(wallMats)}`;
         if (roomKey !== lastRoomKey) {
             lastRoomKey = roomKey;
             scene.setRoomProperties(
@@ -169,14 +195,7 @@
                     height: currentConfig.height,
                     depth: currentConfig.depth
                 },
-                {
-                    left: currentConfig.material,
-                    right: currentConfig.material,
-                    front: currentConfig.material,
-                    back: currentConfig.material,
-                    down: 'wood-panel',
-                    up: 'acoustic-ceiling-tiles'
-                }
+                wallMats
             );
         }
 
@@ -383,6 +402,9 @@
             if (Array.isArray(p.leftPos)) mergedSpeakers.L = p.leftPos.slice();
             if (Array.isArray(p.rightPos)) mergedSpeakers.R = p.rightPos.slice();
 
+            if (typeof p.material === 'string' && !p.materials) {
+                p.materials = null;
+            }
             const merged = {
                 ...currentConfig,
                 ...p,

@@ -3994,3 +3994,59 @@ html[data-theme="dark"] .res-done-btn:hover {
         grid-template-columns: 1fr;
     }
 }
+
+/* Resonance JS Scripting Modal */
+.res-editor-actions .res-script-btn {
+    flex: 1;
+    margin-top: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.res-script-modal-card {
+    max-width: 480px;
+}
+
+.res-script-textarea {
+    width: 100%;
+    min-height: 190px;
+    padding: 12px 14px;
+    background-color: var(--bg-secondary);
+    border: 1.5px solid var(--border-color);
+    border-radius: 14px;
+    color: var(--text-primary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 0.78rem;
+    line-height: 1.48;
+    resize: vertical;
+    box-sizing: border-box;
+    outline: none;
+    transition: border-color 0.15s;
+}
+
+.res-script-textarea:focus {
+    border-color: var(--cyan-primary);
+}
+
+.res-script-status {
+    min-height: 18px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.res-script-status.success {
+    color: var(--cyan-primary);
+}
+
+.res-script-status.error {
+    color: #EF4444;
+}
+
+html[data-theme="dark"] .res-script-textarea {
+    background-color: var(--bg-secondary);
+    border-color: var(--border-color);
+    color: var(--text-primary);
+}
