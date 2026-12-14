@@ -476,11 +476,16 @@ async function loadMP3Tracks() {
 
             const encodedFilename = encodeURIComponent(filename);
             const fallback = fallbackMetadataFromFilename(filename);
+            const encodedCoverPath = item.cover ? item.cover.split('/').map(encodeURIComponent).join('/') : '';
+            const coverUrl = item.coverUrl || (encodedCoverPath ? `https://cdn.jsdelivr.net/gh/sonip362/Video@main/${encodedCoverPath}` : '');
+            const coverRawUrl = item.coverRawUrl || (encodedCoverPath ? `https://raw.githubusercontent.com/sonip362/Video/main/${encodedCoverPath}` : '');
             const trackMeta = {
                 id: item.id || filename,
                 file: filename,
                 streamUrl: item.streamUrl || (JSDELIVR_BASE + encodedFilename),
                 rawUrl: item.rawUrl || (GITHUB_RAW_BASE + encodedFilename),
+                ...(coverUrl ? { coverUrl } : {}),
+                ...(coverRawUrl ? { coverRawUrl } : {}),
                 title: item.title || fallback.title,
                 artist: item.artist || fallback.artist,
                 ...(item.album ? { album: item.album } : {}),
@@ -1743,14 +1748,36 @@ checkBackgroundDownloadJob();
 
 function updateTrackDisplay(track) {
     if (!track) return;
-    const artworkContainer = document.querySelector('.artwork-container');
-    if (artworkContainer) {
-        if (track.coverUrl) {
-            artworkContainer.style.backgroundImage = `url('${track.coverUrl}')`;
-            artworkContainer.style.backgroundSize = 'cover';
-            artworkContainer.style.backgroundPosition = 'center';
+    const artworkContainer = document.getElementById('artworkContainer');
+    const artworkCoverLayer = document.getElementById('artworkCoverLayer');
+    const artworkCoverImg = document.getElementById('artworkCoverImg');
+
+    if (artworkContainer && artworkCoverLayer && artworkCoverImg) {
+        const primaryCover = track.coverUrl || track.coverRawUrl || '';
+        if (primaryCover) {
+            let triedRaw = !track.coverUrl && Boolean(track.coverRawUrl);
+            artworkCoverImg.onerror = () => {
+                if (!triedRaw && track.coverRawUrl && artworkCoverImg.src !== track.coverRawUrl) {
+                    triedRaw = true;
+                    artworkCoverImg.src = track.coverRawUrl;
+                } else {
+                    artworkCoverLayer.style.display = 'none';
+                    artworkContainer.classList.remove('has-cover');
+                }
+            };
+            artworkCoverImg.onload = () => {
+                artworkCoverLayer.style.display = 'flex';
+                artworkContainer.classList.add('has-cover');
+            };
+            artworkCoverImg.src = primaryCover;
+            artworkCoverLayer.style.display = 'flex';
+            artworkContainer.classList.add('has-cover');
         } else {
-            artworkContainer.style.backgroundImage = 'none';
+            artworkCoverImg.onerror = null;
+            artworkCoverImg.onload = null;
+            artworkCoverImg.removeAttribute('src');
+            artworkCoverLayer.style.display = 'none';
+            artworkContainer.classList.remove('has-cover');
         }
     }
 
