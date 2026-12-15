@@ -77,8 +77,22 @@
             </div>
 
             <div class="dj-topbar-right">
+                <button type="button" class="dj-btn dj-active-deck-pill" id="djActiveDeckIndicator"
+                    title="Active Keyboard Deck (Press A or B to switch)">
+                    <span>KEY:</span>
+                    <strong id="djActiveDeckLabel">A</strong>
+                </button>
+                <button type="button" class="dj-btn dj-info-btn" id="btnDjInfo"
+                    title="Keyboard Shortcuts &amp; Mixing Guide (Press ?)" aria-label="DJ Shortcuts and Mixing Guide">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="12" y1="16" x2="12" y2="12"></line>
+                        <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                    </svg>
+                </button>
                 <button type="button" class="dj-btn dj-drawer-toggle-btn" id="btnDjDrawerToggle"
-                    title="Open Track Library" aria-controls="djTrackDrawer" aria-expanded="false">
+                    title="Open Track Library (Press L)" aria-controls="djTrackDrawer" aria-expanded="false">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M9 18V5l12-2v13"></path>
@@ -384,6 +398,72 @@
 
         <ul class="dj-track-list" id="djTrackList"></ul>
     </aside>
+
+    <!-- DJ Keyboard Shortcuts & Mixing Guide Modal -->
+    <div class="modal-backdrop" id="djGuideModal" style="display: none;">
+        <div class="modal-card dj-guide-modal-card">
+            <div class="sheet-grab-bar"></div>
+            <div class="modal-header">
+                <div class="modal-title-group">
+                    <h3>DJ Shortcuts &amp; Mixing Guide</h3>
+                    <p>Full keyboard control + pro transitions</p>
+                </div>
+                <button type="button" class="modal-close-btn" id="btnDjGuideClose" title="Close">&times;</button>
+            </div>
+            <div class="modal-body dj-guide-body">
+                <div class="dj-guide-section">
+                    <h4 class="dj-guide-heading">Active Deck Lock</h4>
+                    <p class="dj-guide-note">
+                        Press <kbd>A</kbd> or <kbd>B</kbd> once to lock all deck controls onto <strong>Deck A</strong> or <strong>Deck B</strong> until you switch.
+                    </p>
+                </div>
+
+                <div class="dj-guide-section">
+                    <h4 class="dj-guide-heading">Vertical Faders (Top Key = Up, Bottom Key = Down)</h4>
+                    <div class="dj-shortcut-grid">
+                        <div class="dj-shortcut-item"><span>Channel Volume</span><span class="dj-kbd-pair"><kbd>V</kbd> / <kbd>C</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>High EQ</span><span class="dj-kbd-pair"><kbd>E</kbd> / <kbd>D</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Mid EQ</span><span class="dj-kbd-pair"><kbd>R</kbd> / <kbd>F</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Low EQ</span><span class="dj-kbd-pair"><kbd>T</kbd> / <kbd>G</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Color Filter (HPF/LPF)</span><span class="dj-kbd-pair"><kbd>Y</kbd> / <kbd>H</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Reverb Send</span><span class="dj-kbd-pair"><kbd>U</kbd> / <kbd>J</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>BPM / Tempo (±1%)</span><span class="dj-kbd-pair"><kbd>I</kbd> / <kbd>K</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Reset EQ &amp; Filter Flat</span><span class="dj-kbd-pair"><kbd>0</kbd></span></div>
+                    </div>
+                </div>
+
+                <div class="dj-guide-section">
+                    <h4 class="dj-guide-heading">Transport, Kills &amp; Master</h4>
+                    <div class="dj-shortcut-grid">
+                        <div class="dj-shortcut-item"><span>Play / Pause Deck</span><span class="dj-kbd-pair"><kbd>Space</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Cue Point</span><span class="dj-kbd-pair"><kbd>Q</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Sync BPM to Other Deck</span><span class="dj-kbd-pair"><kbd>S</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Tap BPM</span><span class="dj-kbd-pair"><kbd>W</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Key Lock Toggle</span><span class="dj-kbd-pair"><kbd>X</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Seek -5s / +5s</span><span class="dj-kbd-pair"><kbd>[</kbd> / <kbd>]</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Kill High / Mid / Low</span><span class="dj-kbd-pair"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Crossfader Left / Right</span><span class="dj-kbd-pair"><kbd>Left</kbd> / <kbd>Right</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Master Volume</span><span class="dj-kbd-pair"><kbd>Up</kbd> / <kbd>Down</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Cycle Master Reverb</span><span class="dj-kbd-pair"><kbd>M</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Toggle Track Library</span><span class="dj-kbd-pair"><kbd>L</kbd></span></div>
+                        <div class="dj-shortcut-item"><span>Shortcuts &amp; Guide</span><span class="dj-kbd-pair"><kbd>?</kbd></span></div>
+                    </div>
+                </div>
+
+                <div class="dj-guide-section">
+                    <h4 class="dj-guide-heading">Best Mixing Experience Tips</h4>
+                    <ul class="dj-tips-list">
+                        <li><strong>1. Beatmatch First:</strong> Load tracks into Deck A and B (<kbd>L</kbd>), keep <strong>Key Lock</strong> (<kbd>X</kbd>) on for vocals, and tap <strong>Sync</strong> (<kbd>S</kbd>) or adjust Tempo (<kbd>I</kbd>/<kbd>K</kbd>) so both BPMs match.</li>
+                        <li><strong>2. Swap the Bass (Low-Cut Rule):</strong> Avoid playing two sub-bass lines together. Kill Low on the incoming deck (<kbd>3</kbd> or <kbd>G</kbd> down), fade volume in (<kbd>V</kbd>), then cleanly swap Lows on a phrase drop.</li>
+                        <li><strong>3. Smooth Crossfade &amp; Color FX:</strong> Center the crossfader (<kbd>Shift+Left/Right</kbd> snaps, <kbd>Left/Right</kbd> glides smoothly), sweep LPF/HPF (<kbd>H</kbd>/<kbd>Y</kbd>) on the outgoing deck, and add light <strong>Room/Studio Reverb Send</strong> (<kbd>U</kbd>) to wash out transitions.</li>
+                        <li><strong>4. Headroom:</strong> Double-click any slider (or press <kbd>0</kbd>) to snap back to flat/0dB, and watch the Master VU meter so it stays punchy without clipping.</li>
+                    </ul>
+                </div>
+
+                <button type="button" class="res-done-btn" id="btnDjGuideDone">Got It</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Dual Deck Audio Elements -->
     <audio id="djAudioA" preload="auto" crossorigin="anonymous"></audio>

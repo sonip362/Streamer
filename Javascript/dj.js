@@ -1526,10 +1526,299 @@
         }
     }
 
+    // --- Active Deck & Keyboard Shortcuts / Mixing Guide ---
+    let activeDeckId = 'A';
+    const elActiveDeckPill = document.getElementById('djActiveDeckIndicator');
+    const elActiveDeckLabel = document.getElementById('djActiveDeckLabel');
+    const btnDjInfo = document.getElementById('btnDjInfo');
+    const djGuideModal = document.getElementById('djGuideModal');
+    const btnDjGuideClose = document.getElementById('btnDjGuideClose');
+    const btnDjGuideDone = document.getElementById('btnDjGuideDone');
+
+    function setActiveDeck(id) {
+        activeDeckId = id === 'B' ? 'B' : 'A';
+        if (elActiveDeckLabel) elActiveDeckLabel.textContent = activeDeckId;
+        if (decks.A.slot) decks.A.slot.classList.toggle('active-deck', activeDeckId === 'A');
+        if (decks.B.slot) decks.B.slot.classList.toggle('active-deck', activeDeckId === 'B');
+    }
+
+    function openDjGuideModal() {
+        if (!djGuideModal) return;
+        djGuideModal.style.display = 'flex';
+        void djGuideModal.offsetHeight;
+        djGuideModal.classList.add('show');
+    }
+
+    function closeDjGuideModal() {
+        if (!djGuideModal) return;
+        djGuideModal.classList.remove('show');
+        setTimeout(() => {
+            if (!djGuideModal.classList.contains('show')) {
+                djGuideModal.style.display = 'none';
+            }
+        }, 300);
+    }
+
+    function adjustSliderBy(slider, delta, handler) {
+        if (!slider) return;
+        const min = parseFloat(slider.min ?? 0);
+        const max = parseFloat(slider.max ?? 100);
+        const step = parseFloat(slider.step ?? 1);
+        const cur = parseFloat(slider.value ?? 0);
+        const next = clamp(Math.round((cur + delta) / step) * step, min, max);
+        slider.value = String(next);
+        if (typeof handler === 'function') handler();
+    }
+
+    function initKeyboardAndGuide() {
+        setActiveDeck('A');
+
+        if (elActiveDeckPill) {
+            elActiveDeckPill.addEventListener('click', () => {
+                setActiveDeck(activeDeckId === 'A' ? 'B' : 'A');
+            });
+        }
+        if (btnDjInfo) btnDjInfo.addEventListener('click', openDjGuideModal);
+        if (btnDjGuideClose) btnDjGuideClose.addEventListener('click', closeDjGuideModal);
+        if (btnDjGuideDone) btnDjGuideDone.addEventListener('click', closeDjGuideModal);
+        if (djGuideModal) {
+            djGuideModal.addEventListener('click', (e) => {
+                if (e.target === djGuideModal) closeDjGuideModal();
+            });
+        }
+
+        const REVERB_ORDER = ['none', 'room', 'studio', 'hall', 'arena'];
+
+        document.addEventListener('keydown', (e) => {
+            const target = e.target;
+            const isTyping = target && (
+                target.tagName === 'INPUT' && target.type !== 'range' ||
+                target.tagName === 'TEXTAREA' ||
+                target.isContentEditable
+            );
+
+            if (e.key === 'Escape') {
+                if (isTyping && target.blur) target.blur();
+                if (djGuideModal && djGuideModal.classList.contains('show')) closeDjGuideModal();
+                if (elDrawer && elDrawer.classList.contains('open')) closeDrawer();
+                return;
+            }
+
+            if (isTyping) return;
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+            const key = e.key.toLowerCase();
+            const deck = decks[activeDeckId];
+            if (!deck) return;
+
+            // Open/Close Shortcuts & Guide
+            if (e.key === '?' || e.key === '/') {
+                e.preventDefault();
+                if (djGuideModal && djGuideModal.classList.contains('show')) closeDjGuideModal();
+                else openDjGuideModal();
+                return;
+            }
+
+            // Switch Active Deck (stays active until switched)
+            if (key === 'a') {
+                e.preventDefault();
+                setActiveDeck('A');
+                return;
+            }
+            if (key === 'b') {
+                e.preventDefault();
+                setActiveDeck('B');
+                return;
+            }
+
+            // Library Drawer Toggle
+            if (key === 'l') {
+                e.preventDefault();
+                if (elDrawer && elDrawer.classList.contains('open')) closeDrawer();
+                else openDrawer();
+                return;
+            }
+
+            // Play / Pause Active Deck
+            if (e.code === 'Space') {
+                e.preventDefault();
+                initDjAudio();
+                if (deck.audio && deck.audio.src) {
+                    if (deck.audio.paused) deck.audio.play().catch(() => {});
+                    else deck.audio.pause();
+                }
+                return;
+            }
+
+            // Cue / Sync / Tap / Key Lock
+            if (key === 'q') {
+                e.preventDefault();
+                deck.btnCue?.click();
+                return;
+            }
+            if (key === 's') {
+                e.preventDefault();
+                deck.btnSync?.click();
+                return;
+            }
+            if (key === 'w') {
+                e.preventDefault();
+                deck.btnTap?.click();
+                return;
+            }
+            if (key === 'x') {
+                e.preventDefault();
+                deck.btnPitchLock?.click();
+                return;
+            }
+
+            // Channel Volume: V = Up, C = Down
+            if (key === 'v') {
+                e.preventDefault();
+                initDjAudio();
+                adjustSliderBy(deck.volSlider, 5, () => applyChannelVolume(activeDeckId));
+                return;
+            }
+            if (key === 'c') {
+                e.preventDefault();
+                initDjAudio();
+                adjustSliderBy(deck.volSlider, -5, () => applyChannelVolume(activeDeckId));
+                return;
+            }
+
+            // EQ Kills: 1 High, 2 Mid, 3 Low
+            if (e.key === '1') { e.preventDefault(); initDjAudio(); toggleEqKill(activeDeckId, 'high'); return; }
+            if (e.key === '2') { e.preventDefault(); initDjAudio(); toggleEqKill(activeDeckId, 'mid'); return; }
+            if (e.key === '3') { e.preventDefault(); initDjAudio(); toggleEqKill(activeDeckId, 'low'); return; }
+
+            // High EQ: E = Up, D = Down
+            if (key === 'e' || key === 'd') {
+                e.preventDefault();
+                initDjAudio();
+                if (deck.killed.high) {
+                    deck.killed.high = false;
+                    setKillButtonVisual(activeDeckId, 'high', false);
+                }
+                adjustSliderBy(deck.eqSliders.high, key === 'e' ? 2 : -2, () => applyEqBand(activeDeckId, 'high'));
+                return;
+            }
+
+            // Mid EQ: R = Up, F = Down
+            if (key === 'r' || key === 'f') {
+                e.preventDefault();
+                initDjAudio();
+                if (deck.killed.mid) {
+                    deck.killed.mid = false;
+                    setKillButtonVisual(activeDeckId, 'mid', false);
+                }
+                adjustSliderBy(deck.eqSliders.mid, key === 'r' ? 2 : -2, () => applyEqBand(activeDeckId, 'mid'));
+                return;
+            }
+
+            // Low EQ: T = Up, G = Down
+            if (key === 't' || key === 'g') {
+                e.preventDefault();
+                initDjAudio();
+                if (deck.killed.low) {
+                    deck.killed.low = false;
+                    setKillButtonVisual(activeDeckId, 'low', false);
+                }
+                adjustSliderBy(deck.eqSliders.low, key === 't' ? 2 : -2, () => applyEqBand(activeDeckId, 'low'));
+                return;
+            }
+
+            // Color Filter: Y = Up (HPF), H = Down (LPF)
+            if (key === 'y' || key === 'h') {
+                e.preventDefault();
+                initDjAudio();
+                adjustSliderBy(deck.filterSlider, key === 'y' ? 10 : -10, () => applyColorFilter(activeDeckId));
+                return;
+            }
+
+            // Reverb Send: U = Up, J = Down
+            if (key === 'u' || key === 'j') {
+                e.preventDefault();
+                initDjAudio();
+                adjustSliderBy(deck.reverbSendSlider, key === 'u' ? 5 : -5, () => applyReverbSend(activeDeckId));
+                return;
+            }
+
+            // Tempo / BPM Fader: I = Up, K = Down (Shift for fine 0.5%)
+            if (key === 'i' || key === 'k') {
+                e.preventDefault();
+                const step = e.shiftKey ? 0.5 : 1;
+                adjustSliderBy(deck.tempoSlider, key === 'i' ? step : -step, () => applyDeckTempo(activeDeckId));
+                return;
+            }
+
+            // 0 resets Active Deck EQ & Color Filter to 0
+            if (e.key === '0') {
+                e.preventDefault();
+                initDjAudio();
+                ['high', 'mid', 'low'].forEach((band) => {
+                    deck.killed[band] = false;
+                    setKillButtonVisual(activeDeckId, band, false);
+                    if (deck.eqSliders[band]) deck.eqSliders[band].value = '0';
+                    applyEqBand(activeDeckId, band);
+                });
+                if (deck.filterSlider) {
+                    deck.filterSlider.value = '0';
+                    applyColorFilter(activeDeckId);
+                }
+                return;
+            }
+
+            // Seek Active Deck: [ = -5s, ] = +5s
+            if (e.key === '[' || e.key === ']') {
+                e.preventDefault();
+                if (deck.audio && Number.isFinite(deck.audio.duration)) {
+                    const delta = e.key === ']' ? 5 : -5;
+                    deck.audio.currentTime = clamp(deck.audio.currentTime + delta, 0, deck.audio.duration);
+                    updateDeckTimeUI(activeDeckId);
+                }
+                return;
+            }
+
+            // Crossfader: ArrowLeft / ArrowRight (Shift snaps 0 / 50 / 100)
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                e.preventDefault();
+                initDjAudio();
+                if (!elCrossfader) return;
+                if (e.shiftKey) {
+                    const cur = parseFloat(elCrossfader.value ?? 50);
+                    if (e.key === 'ArrowLeft') elCrossfader.value = cur > 55 ? '50' : '0';
+                    else elCrossfader.value = cur < 45 ? '50' : '100';
+                    applyCrossfader();
+                } else {
+                    adjustSliderBy(elCrossfader, e.key === 'ArrowRight' ? 5 : -5, applyCrossfader);
+                }
+                return;
+            }
+
+            // Master Volume: ArrowUp / ArrowDown
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                initDjAudio();
+                adjustSliderBy(elMasterVolume, e.key === 'ArrowUp' ? 5 : -5, applyMasterVolume);
+                return;
+            }
+
+            // Cycle Master Reverb: M
+            if (key === 'm') {
+                e.preventDefault();
+                initDjAudio();
+                const idx = REVERB_ORDER.indexOf(activeReverbType);
+                const nextType = REVERB_ORDER[(idx + 1) % REVERB_ORDER.length];
+                applyReverbType(nextType);
+            }
+        });
+    }
+
     // --- Bootstrap ---
     setupDeckListeners('A');
     setupDeckListeners('B');
     initGlobalListeners();
+    initKeyboardAndGuide();
     applyAllAudioParams();
     loadLocalLibrary();
 })();
