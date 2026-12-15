@@ -2254,8 +2254,8 @@ class WavySlider {
                 this.ctx.moveTo(0, centerY);
                 this.ctx.lineTo(thumbX, centerY);
             }
-            this.ctx.stroke();
         }
+        this.ctx.stroke();
 
         // 3. Update Thumb Position
         if (this.thumb) {

@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DJ Mode - Streamer</title>
+    <!-- PWA Requirements -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#06B6D4">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Streamer">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <link rel="icon" type="image/png" href="icons/icon-192.png">
+    <link rel="stylesheet" href="style.css">
+    <script>
+        (function() {
+            try {
+                var m = localStorage.getItem('streamer_main_theme') || 'light';
+                var a = localStorage.getItem('streamer_accent_theme') || 'cyan';
+                var s = localStorage.getItem('streamer_design_style') || 'expressive';
+                document.documentElement.setAttribute('data-theme', m);
+                document.documentElement.setAttribute('data-accent', a);
+                document.documentElement.setAttribute('data-style', s);
+            } catch(e) {}
+        })();
+    </script>
+</head>
+
+<body>
+    <div class="dj-page-wrap">
+
+        <!-- Top Control Bar -->
+        <header class="dj-topbar">
+            <div class="dj-topbar-left">
+                <a href="index.html" class="download-back-btn" id="btnDjBack">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="19" y1="12" x2="5" y2="12"></line>
+                        <polyline points="12 19 5 12 12 5"></polyline>
+                    </svg>
+                    <span>Back</span>
+                </a>
+                <div class="dj-topbar-brand">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="9.5" cy="12" r="6.5"></circle>
+                        <circle cx="9.5" cy="12" r="2"></circle>
+                        <path d="M19 5v10"></path>
+                        <path d="M19 15l-3.5 3.5"></path>
+                        <circle cx="19" cy="5" r="1" fill="currentColor"></circle>
+                    </svg>
+                    <h1 class="dj-topbar-title">DJ Mode</h1>
+                </div>
+            </div>
+
+            <div class="dj-topbar-center">
+                <div class="dj-master-vol-group">
+                    <label for="djMasterVolume" class="dj-topbar-label">Master</label>
+                    <input type="range" class="dj-master-slider" id="djMasterVolume" min="0" max="100" step="1" value="90"
+                        aria-label="Master Volume">
+                    <span class="dj-master-val" id="djMasterVolVal">90%</span>
+                </div>
+
+                <div class="dj-master-vu" aria-label="Master Level Meter">
+                    <div class="dj-master-vu-bar" id="djMasterVuBar"></div>
+                </div>
+
+                <div class="dj-reverb-chips" role="group" aria-label="Master Reverb">
+                    <button type="button" class="dj-reverb-chip active" data-reverb="none">Off</button>
+                    <button type="button" class="dj-reverb-chip" data-reverb="room">Room</button>
+                    <button type="button" class="dj-reverb-chip" data-reverb="studio">Studio</button>
+                    <button type="button" class="dj-reverb-chip" data-reverb="hall">Hall</button>
+                    <button type="button" class="dj-reverb-chip" data-reverb="arena">Arena</button>
+                </div>
+            </div>
+
+            <div class="dj-topbar-right">
+                <button type="button" class="dj-btn dj-drawer-toggle-btn" id="btnDjDrawerToggle"
+                    title="Open Track Library" aria-controls="djTrackDrawer" aria-expanded="false">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9 18V5l12-2v13"></path>
+                        <circle cx="6" cy="18" r="3"></circle>
+                        <circle cx="18" cy="16" r="3"></circle>
+                    </svg>
+                    <span>Library</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- 3-Column DJ Console -->
+        <main class="dj-console-grid">
+
+            <!-- Deck A -->
+            <section class="dj-deck-card" id="djDeckSlotA" data-deck="A" aria-label="Deck A">
+                <div class="dj-deck-header">
+                    <span class="dj-deck-badge">DECK A</span>
+                    <span class="dj-drop-hint">Drop track here</span>
+                    <span class="dj-bpm-badge" id="djBpmA">-- BPM</span>
+                </div>
+
+                <div class="dj-deck-stage">
+                    <div class="dj-platter-wrap">
+                        <div class="dj-platter" id="djPlatterA" title="Drag to nudge or scrub Deck A">
+                            <img id="djCoverA" alt="" style="display:none;">
+                            <div class="dj-platter-spindle"></div>
+                        </div>
+                    </div>
+
+                    <div class="dj-vfader-wrap dj-tempo-wrap">
+                        <span class="dj-fader-label">TEMPO</span>
+                        <input type="range" class="dj-vfader" id="djTempoA" min="-50" max="50" step="0.5" value="0"
+                            aria-label="Deck A Tempo">
+                        <span class="dj-fader-val" id="djTempoValA">0.0%</span>
+                    </div>
+                </div>
+
+                <div class="dj-deck-meta">
+                    <div class="dj-deck-title" id="djTitleA">No Track Loaded</div>
+                    <div class="dj-deck-artist" id="djArtistA">Open library or drag a track</div>
+                </div>
+
+                <div class="dj-seek-wrap">
+                    <div class="dj-time-row">
+                        <span id="djTimeCurA">0:00</span>
+                        <span id="djTimeDurA">0:00</span>
+                    </div>
+                    <input type="range" class="dj-seek-slider" id="djSeekA" min="0" max="100" step="0.1" value="0"
+                        aria-label="Deck A Seek">
+                </div>
+
+                <div class="dj-transport-row">
+                    <button type="button" class="dj-btn dj-play-btn" id="djPlayA" title="Play / Pause Deck A">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" class="dj-icon-play" aria-hidden="true">
+                            <path d="M8 5v14l11-7z" />
+                        </svg>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" class="dj-icon-pause"
+                            style="display:none;" aria-hidden="true">
+                            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+                        </svg>
+                    </button>
+                    <button type="button" class="dj-btn" id="djCueA" title="Set / Jump Cue Deck A">CUE</button>
+                    <button type="button" class="dj-btn" id="djSyncA" title="Sync Deck A BPM to Deck B">SYNC</button>
+                    <button type="button" class="dj-btn" id="djTapA" title="Tap BPM Deck A">TAP</button>
+                    <button type="button" class="dj-btn active" id="djPitchLockA" title="Key Lock Deck A"
+                        aria-pressed="true">KEY</button>
+                </div>
+            </section>
+
+            <!-- Center 2-Channel Mixer -->
+            <section class="dj-mixer-card" aria-label="2-Channel DJ Mixer">
+                <div class="dj-mixer-header">
+                    <span class="dj-mixer-ch-label">CH A</span>
+                    <span class="dj-mixer-title">MIXER</span>
+                    <span class="dj-mixer-ch-label">CH B</span>
+                </div>
+
+                <div class="dj-mixer-channels">
+
+                    <!-- Channel A Strip -->
+                    <div class="dj-channel-strip" data-deck="A">
+                        <div class="dj-eq-strip">
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">HI</span>
+                                <input type="range" class="dj-vfader" id="djEqHighA" min="-40" max="12" step="0.5"
+                                    value="0" aria-label="Deck A High EQ">
+                                <span class="dj-fader-val" id="djEqHighValA">0dB</span>
+                                <button type="button" class="dj-kill-btn" data-deck="A" data-band="high"
+                                    title="Kill High Deck A">K</button>
+                            </div>
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">MID</span>
+                                <input type="range" class="dj-vfader" id="djEqMidA" min="-40" max="12" step="0.5"
+                                    value="0" aria-label="Deck A Mid EQ">
+                                <span class="dj-fader-val" id="djEqMidValA">0dB</span>
+                                <button type="button" class="dj-kill-btn" data-deck="A" data-band="mid"
+                                    title="Kill Mid Deck A">K</button>
+                            </div>
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">LOW</span>
+                                <input type="range" class="dj-vfader" id="djEqLowA" min="-40" max="12" step="0.5"
+                                    value="0" aria-label="Deck A Low EQ">
+                                <span class="dj-fader-val" id="djEqLowValA">0dB</span>
+                                <button type="button" class="dj-kill-btn" data-deck="A" data-band="low"
+                                    title="Kill Low Deck A">K</button>
+                            </div>
+                        </div>
+
+                        <div class="dj-fx-strip">
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">FLT</span>
+                                <input type="range" class="dj-vfader" id="djFilterA" min="-100" max="100" step="1"
+                                    value="0" aria-label="Deck A Color Filter">
+                                <span class="dj-fader-val" id="djFilterValA">0</span>
+                            </div>
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">REV</span>
+                                <input type="range" class="dj-vfader" id="djReverbSendA" min="0" max="100" step="1"
+                                    value="0" aria-label="Deck A Reverb Send">
+                                <span class="dj-fader-val" id="djReverbSendValA">0%</span>
+                            </div>
+                        </div>
+
+                        <div class="dj-vol-strip">
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">VOL</span>
+                                <input type="range" class="dj-vfader" id="djVolA" min="0" max="100" step="1" value="85"
+                                    aria-label="Deck A Volume">
+                                <span class="dj-fader-val" id="djVolValA">85%</span>
+                            </div>
+                            <div class="dj-vu-track" aria-label="Deck A VU Meter">
+                                <div class="dj-vu-fill" id="djVuA"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Channel B Strip -->
+                    <div class="dj-channel-strip" data-deck="B">
+                        <div class="dj-eq-strip">
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">HI</span>
+                                <input type="range" class="dj-vfader" id="djEqHighB" min="-40" max="12" step="0.5"
+                                    value="0" aria-label="Deck B High EQ">
+                                <span class="dj-fader-val" id="djEqHighValB">0dB</span>
+                                <button type="button" class="dj-kill-btn" data-deck="B" data-band="high"
+                                    title="Kill High Deck B">K</button>
+                            </div>
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">MID</span>
+                                <input type="range" class="dj-vfader" id="djEqMidB" min="-40" max="12" step="0.5"
+                                    value="0" aria-label="Deck B Mid EQ">
+                                <span class="dj-fader-val" id="djEqMidValB">0dB</span>
+                                <button type="button" class="dj-kill-btn" data-deck="B" data-band="mid"
+                                    title="Kill Mid Deck B">K</button>
+                            </div>
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">LOW</span>
+                                <input type="range" class="dj-vfader" id="djEqLowB" min="-40" max="12" step="0.5"
+                                    value="0" aria-label="Deck B Low EQ">
+                                <span class="dj-fader-val" id="djEqLowValB">0dB</span>
+                                <button type="button" class="dj-kill-btn" data-deck="B" data-band="low"
+                                    title="Kill Low Deck B">K</button>
+                            </div>
+                        </div>
+
+                        <div class="dj-fx-strip">
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">FLT</span>
+                                <input type="range" class="dj-vfader" id="djFilterB" min="-100" max="100" step="1"
+                                    value="0" aria-label="Deck B Color Filter">
+                                <span class="dj-fader-val" id="djFilterValB">0</span>
+                            </div>
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">REV</span>
+                                <input type="range" class="dj-vfader" id="djReverbSendB" min="0" max="100" step="1"
+                                    value="0" aria-label="Deck B Reverb Send">
+                                <span class="dj-fader-val" id="djReverbSendValB">0%</span>
+                            </div>
+                        </div>
+
+                        <div class="dj-vol-strip">
+                            <div class="dj-vfader-wrap">
+                                <span class="dj-fader-label">VOL</span>
+                                <input type="range" class="dj-vfader" id="djVolB" min="0" max="100" step="1" value="85"
+                                    aria-label="Deck B Volume">
+                                <span class="dj-fader-val" id="djVolValB">85%</span>
+                            </div>
+                            <div class="dj-vu-track" aria-label="Deck B VU Meter">
+                                <div class="dj-vu-fill" id="djVuB"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Equal-Power Crossfader -->
+                <div class="dj-crossfader-wrap">
+                    <div class="dj-crossfader-labels">
+                        <span>A</span>
+                        <span id="djCrossfaderVal">50 / 50</span>
+                        <span>B</span>
+                    </div>
+                    <input type="range" class="dj-crossfader" id="djCrossfader" min="0" max="100" step="1" value="50"
+                        aria-label="Equal-Power Crossfader">
+                </div>
+            </section>
+
+            <!-- Deck B -->
+            <section class="dj-deck-card" id="djDeckSlotB" data-deck="B" aria-label="Deck B">
+                <div class="dj-deck-header">
+                    <span class="dj-deck-badge">DECK B</span>
+                    <span class="dj-drop-hint">Drop track here</span>
+                    <span class="dj-bpm-badge" id="djBpmB">-- BPM</span>
+                </div>
+
+                <div class="dj-deck-stage">
+                    <div class="dj-platter-wrap">
+                        <div class="dj-platter" id="djPlatterB" title="Drag to nudge or scrub Deck B">
+                            <img id="djCoverB" alt="" style="display:none;">
+                            <div class="dj-platter-spindle"></div>
+                        </div>
+                    </div>
+
+                    <div class="dj-vfader-wrap dj-tempo-wrap">
+                        <span class="dj-fader-label">TEMPO</span>
+                        <input type="range" class="dj-vfader" id="djTempoB" min="-50" max="50" step="0.5" value="0"
+                            aria-label="Deck B Tempo">
+                        <span class="dj-fader-val" id="djTempoValB">0.0%</span>
+                    </div>
+                </div>
+
+                <div class="dj-deck-meta">
+                    <div class="dj-deck-title" id="djTitleB">No Track Loaded</div>
+                    <div class="dj-deck-artist" id="djArtistB">Open library or drag a track</div>
+                </div>
+
+                <div class="dj-seek-wrap">
+                    <div class="dj-time-row">
+                        <span id="djTimeCurB">0:00</span>
+                        <span id="djTimeDurB">0:00</span>
+                    </div>
+                    <input type="range" class="dj-seek-slider" id="djSeekB" min="0" max="100" step="0.1" value="0"
+                        aria-label="Deck B Seek">
+                </div>
+
+                <div class="dj-transport-row">
+                    <button type="button" class="dj-btn dj-play-btn" id="djPlayB" title="Play / Pause Deck B">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" class="dj-icon-play" aria-hidden="true">
+                            <path d="M8 5v14l11-7z" />
+                        </svg>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" class="dj-icon-pause"
+                            style="display:none;" aria-hidden="true">
+                            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+                        </svg>
+                    </button>
+                    <button type="button" class="dj-btn" id="djCueB" title="Set / Jump Cue Deck B">CUE</button>
+                    <button type="button" class="dj-btn" id="djSyncB" title="Sync Deck B BPM to Deck A">SYNC</button>
+                    <button type="button" class="dj-btn" id="djTapB" title="Tap BPM Deck B">TAP</button>
+                    <button type="button" class="dj-btn active" id="djPitchLockB" title="Key Lock Deck B"
+                        aria-pressed="true">KEY</button>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- Closable Right Track Drawer -->
+    <aside class="dj-drawer" id="djTrackDrawer" aria-label="Track Library Drawer">
+        <div class="dj-drawer-header">
+            <div class="dj-drawer-title-group">
+                <h2>Track Library</h2>
+                <span class="dj-track-count" id="djTrackCount">0 tracks</span>
+            </div>
+            <button type="button" class="dj-btn dj-drawer-close" id="btnDjDrawerClose" title="Close Track Library"
+                aria-label="Close Track Library">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+        </div>
+
+        <div class="dj-drawer-controls">
+            <div class="dj-search-wrap">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input type="search" id="djSearchInput" placeholder="Search tracks or artists..." autocomplete="off"
+                    aria-label="Search tracks">
+            </div>
+
+            <div class="dj-source-tabs" role="tablist" aria-label="Track Source">
+                <button type="button" class="dj-source-tab active" data-source="local" role="tab"
+                    aria-selected="true">Local Library</button>
+                <button type="button" class="dj-source-tab" data-source="jamendo" role="tab"
+                    aria-selected="false">Jamendo</button>
+            </div>
+        </div>
+
+        <ul class="dj-track-list" id="djTrackList"></ul>
+    </aside>
+
+    <!-- Dual Deck Audio Elements -->
+    <audio id="djAudioA" preload="auto" crossorigin="anonymous"></audio>
+    <audio id="djAudioB" preload="auto" crossorigin="anonymous"></audio>
+
+    <script src="Javascript/dj.js"></script>
+    <script src="Javascript/feedback.js"></script>
+</body>
+
+</html>
