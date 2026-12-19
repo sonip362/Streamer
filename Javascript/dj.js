@@ -206,6 +206,7 @@
             track: null,
             triedRawAudio: false,
             baseBpm: null,
+            audioProfile: null,
             bpmRequestToken: 0,
             cuePoint: 0,
             isCuePreviewing: false,
@@ -635,7 +636,7 @@
         }
     }
 
-    async function detectTrackBPM(url, fallbackUrl) {
+    async function analyzeTrackAudio(url, fallbackUrl) {
         if (!url) return null;
         try {
             const arrayBuffer = await fetchAudioBufferBytes(url, fallbackUrl);
@@ -752,10 +753,42 @@
             while (bpm < 60) bpm *= 2;
             while (bpm > 180) bpm /= 2;
 
-            return Math.round(bpm * 10) / 10;
+            // Compute spectral bass ratio & overall RMS energy for adaptive DJ transitions
+            const fullSamples = decoded.getChannelData(0);
+            const fullStep = Math.max(1, Math.floor(fullSamples.length / 40000));
+            let fullSqSum = 0;
+            let fullCount = 0;
+            for (let i = 0; i < fullSamples.length; i += fullStep) {
+                const s = fullSamples[i];
+                fullSqSum += s * s;
+                fullCount++;
+            }
+            const fullRms = fullCount > 0 ? Math.sqrt(fullSqSum / fullCount) : 0.1;
+
+            const lowStep = Math.max(1, Math.floor(samples.length / 40000));
+            let lowSqSum = 0;
+            let lowCount = 0;
+            for (let i = 0; i < samples.length; i += lowStep) {
+                const s = samples[i];
+                lowSqSum += s * s;
+                lowCount++;
+            }
+            const lowRms = lowCount > 0 ? Math.sqrt(lowSqSum / lowCount) : 0.05;
+            const bassRatio = fullRms > 1e-5 ? clamp(lowRms / fullRms, 0, 1.5) : 0.4;
+
+            return {
+                bpm: Math.round(bpm * 10) / 10,
+                bassRatio: Math.round(bassRatio * 100) / 100,
+                energy: Math.round(clamp(fullRms * 2.5, 0, 1) * 100) / 100
+            };
         } catch (e) {
             return null;
         }
+    }
+
+    async function detectTrackBPM(url, fallbackUrl) {
+        const profile = await analyzeTrackAudio(url, fallbackUrl);
+        return profile ? profile.bpm : null;
     }
 
     window.detectTrackBPM = detectTrackBPM;
@@ -1143,6 +1176,9 @@
         const deck = decks[id];
         if (!deck || !deck.audio || !track || !track.streamUrl) return;
 
+        if (typeof stopAutoMix === 'function' && autoMixState) {
+            stopAutoMix(false);
+        }
         initDjAudio();
         deck.audio.pause();
         deck.track = track;
@@ -1188,11 +1224,13 @@
         deck.audio.load();
         updateDeckPlayUI(id);
 
-        // Run async BPM analysis with stale-request guard
+        // Run async BPM + spectral profile analysis with stale-request guard
         const token = ++deck.bpmRequestToken;
-        detectTrackBPM(track.streamUrl, track.rawUrl).then((bpm) => {
+        deck.audioProfile = null;
+        analyzeTrackAudio(track.streamUrl, track.rawUrl).then((profile) => {
             if (token !== deck.bpmRequestToken) return;
-            deck.baseBpm = bpm;
+            deck.audioProfile = profile;
+            deck.baseBpm = profile ? profile.bpm : null;
             updateDeckBpmDisplay(id);
         });
     }
@@ -1747,7 +1785,9 @@
             if (key === 'i' || key === 'k') {
                 e.preventDefault();
                 const step = e.shiftKey ? 0.5 : 1;
-                adjustSliderBy(deck.tempoSlider, key === 'i' ? step : -step, () => applyDeckTempo(activeDeckId));
+                adjustSliderBy(deck.tempoSlider, key === 'i' ? step : -step, () => {
+                    applyDeckTempo(activeDeckId, parseFloat(deck.tempoSlider.value), true);
+                });
                 return;
             }
 
@@ -1807,10 +1847,396 @@
             if (key === 'm') {
                 e.preventDefault();
                 initDjAudio();
-                const idx = REVERB_ORDER.indexOf(activeReverbType);
+                const idx = REVERB_ORDER.indexOf(currentReverbType);
                 const nextType = REVERB_ORDER[(idx + 1) % REVERB_ORDER.length];
                 applyReverbType(nextType);
+                return;
             }
+
+            // Toggle Auto-Mix: P
+            if (key === 'p') {
+                e.preventDefault();
+                toggleAutoMix();
+            }
+        });
+    }
+
+    // --- 7. Adaptive Real-DJ Auto-Mix Engine (24s - 40s Phrase Transitions) ---
+    const btnAutoMix = document.getElementById('btnDjAutoMix');
+    const elAutoMixLabel = document.getElementById('djAutoMixLabel');
+    let autoMixState = null;
+    let autoMixRafId = null;
+
+    function easeInOutSine(t) {
+        const x = clamp(t, 0, 1);
+        return -(Math.cos(Math.PI * x) - 1) / 2;
+    }
+
+    function lerp(a, b, t) {
+        return a + (b - a) * clamp(t, 0, 1);
+    }
+
+    function segProgress(t, start, end) {
+        if (end <= start) return t >= end ? 1 : 0;
+        return easeInOutSine((t - start) / (end - start));
+    }
+
+    function setSliderAndApply(slider, val, fn) {
+        if (!slider) return;
+        const step = parseFloat(slider.step ?? 1);
+        const min = parseFloat(slider.min ?? -100);
+        const max = parseFloat(slider.max ?? 100);
+        const snapped = clamp(Math.round(val / step) * step, min, max);
+        slider.value = String(snapped);
+        if (typeof fn === 'function') fn(snapped);
+    }
+
+    function computeBeatmatchResult(fromId, toId) {
+        const targetBpm = getEffectiveBpm(fromId);
+        const toDeck = decks[toId];
+        const baseBpm = toDeck ? toDeck.baseBpm : null;
+        if (!targetBpm || !baseBpm) {
+            return { pct: 0, rawDiffPct: 0, matched: false };
+        }
+
+        const candidates = [baseBpm, baseBpm * 2, baseBpm * 0.5];
+        let bestRatio = 1;
+        let bestDiff = Infinity;
+        for (const cand of candidates) {
+            const ratio = targetBpm / cand;
+            const diff = Math.abs(ratio - 1);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                bestRatio = ratio;
+            }
+        }
+        const rawDiffPct = (bestRatio - 1) * 100;
+        return {
+            pct: clamp(rawDiffPct, -14, 14),
+            rawDiffPct: Math.abs(rawDiffPct),
+            matched: Math.abs(rawDiffPct) <= 14
+        };
+    }
+
+    function buildAdaptiveMixPlan(fromId, toId) {
+        const fromDeck = decks[fromId];
+        const toDeck = decks[toId];
+        const beatmatch = computeBeatmatchResult(fromId, toId);
+
+        const refBpm = getEffectiveBpm(fromId) || toDeck.baseBpm || 118;
+        const beatSec = 60 / clamp(refBpm, 65, 175);
+
+        const fromBass = fromDeck.audioProfile ? fromDeck.audioProfile.bassRatio : 0.42;
+        const toBass = toDeck.audioProfile ? toDeck.audioProfile.bassRatio : 0.42;
+        const bothBassHeavy = fromBass >= 0.42 && toBass >= 0.42;
+
+        // Choose transition style dynamically from BPM gap & bass/spectral profiles
+        let style = 'velvet';
+        let labelPrefix = 'Velvet Mix';
+        let targetBeats = 64; // 16 bars (~28s - 40s real club blend)
+        let targetToTempo = beatmatch.pct;
+
+        if (!beatmatch.matched || beatmatch.rawDiffPct > 14) {
+            style = 'echo';
+            labelPrefix = 'Echo Wash';
+            targetBeats = 40; // ~20s - 28s atmospheric reverb/filter handoff
+            targetToTempo = toDeck.tempoSlider ? parseFloat(toDeck.tempoSlider.value) || 0 : 0;
+        } else if (bothBassHeavy) {
+            style = 'bassSwap';
+            labelPrefix = 'Bass Swap';
+            targetBeats = 56; // 14 bars (~24s - 34s) tight beatmatched bass trade
+        }
+
+        let durationMs = clamp(Math.round(targetBeats * beatSec * 1000), 22000, 40000);
+
+        // Respect remaining audio time on outgoing track (minimum 12s if track is near end)
+        if (fromDeck.audio && Number.isFinite(fromDeck.audio.duration) && fromDeck.audio.duration > 15) {
+            const remainingSec = fromDeck.audio.duration - (fromDeck.audio.currentTime || 0);
+            if (remainingSec > 13 && remainingSec * 1000 - 1500 < durationMs) {
+                durationMs = Math.max(12000, Math.round((remainingSec - 1.5) * 1000));
+            }
+        }
+
+        // Style-specific curve parameters
+        if (style === 'echo') {
+            return {
+                style,
+                labelPrefix,
+                durationMs,
+                targetToTempo,
+                recommendedReverb: 'hall',
+                inVolRange: [0.22, 0.78],
+                inStartLow: -24,
+                inStartMid: -10,
+                inStartHigh: -8,
+                inStartFilter: -52,
+                inFilterRange: [0.24, 0.76],
+                inStartRev: 34,
+                swapRange: [0.46, 0.74],
+                outTargetLow: -36,
+                outFilterTarget: 64,
+                outFilterRange: [0.16, 0.78],
+                outPeakRev: 60,
+                xfRange: [0.20, 0.88],
+                outVolRange: [0.42, 0.96]
+            };
+        }
+
+        if (style === 'bassSwap') {
+            return {
+                style,
+                labelPrefix,
+                durationMs,
+                targetToTempo,
+                recommendedReverb: 'studio',
+                inVolRange: [0.0, 0.48],
+                inStartLow: -38,
+                inStartMid: -8,
+                inStartHigh: -6,
+                inStartFilter: -45,
+                inFilterRange: [0.08, 0.48],
+                inStartRev: 26,
+                swapRange: [0.42, 0.72],
+                outTargetLow: -38,
+                outFilterTarget: 46,
+                outFilterRange: [0.48, 0.88],
+                outPeakRev: 40,
+                xfRange: [0.12, 0.94],
+                outVolRange: [0.62, 1.0]
+            };
+        }
+
+        // 'velvet' (extra slow melodic / vocal glide)
+        return {
+            style,
+            labelPrefix,
+            durationMs,
+            targetToTempo,
+            recommendedReverb: 'studio',
+            inVolRange: [0.0, 0.56],
+            inStartLow: -22,
+            inStartMid: -10,
+            inStartHigh: -4,
+            inStartFilter: -28,
+            inFilterRange: [0.05, 0.52],
+            inStartRev: 32,
+            swapRange: [0.38, 0.74],
+            outTargetLow: -28,
+            outFilterTarget: 36,
+            outFilterRange: [0.52, 0.92],
+            outPeakRev: 45,
+            xfRange: [0.10, 0.96],
+            outVolRange: [0.58, 1.0]
+        };
+    }
+
+    function stopAutoMix(completed = false) {
+        if (autoMixRafId !== null) {
+            cancelAnimationFrame(autoMixRafId);
+            autoMixRafId = null;
+        }
+        const prev = autoMixState;
+        autoMixState = null;
+
+        if (btnAutoMix) {
+            btnAutoMix.classList.remove('active');
+            btnAutoMix.setAttribute('aria-pressed', 'false');
+            btnAutoMix.title = 'Auto-Mix Adaptive Real-DJ Transition (Press P)';
+        }
+        if (elAutoMixLabel) {
+            elAutoMixLabel.textContent = 'Auto Mix';
+        }
+
+        if (completed && prev) {
+            const fromDeck = decks[prev.fromId];
+            if (fromDeck && fromDeck.audio) {
+                fromDeck.audio.pause();
+            }
+            ['high', 'mid', 'low'].forEach((band) => {
+                fromDeck.killed[band] = false;
+                setKillButtonVisual(prev.fromId, band, false);
+                setSliderAndApply(fromDeck.eqSliders[band], 0, () => applyEqBand(prev.fromId, band));
+            });
+            setSliderAndApply(fromDeck.filterSlider, 0, () => applyColorFilter(prev.fromId));
+            setSliderAndApply(fromDeck.reverbSendSlider, 0, () => applyReverbSend(prev.fromId));
+            setSliderAndApply(fromDeck.volSlider, 85, () => applyChannelVolume(prev.fromId));
+            setActiveDeck(prev.toId);
+        }
+    }
+
+    function stepAutoMix(now) {
+        if (!autoMixState) return;
+        const { plan } = autoMixState;
+        const elapsed = now - autoMixState.startTime;
+        const t = clamp(elapsed / plan.durationMs, 0, 1);
+
+        // Throttle DOM slider updates to ~25fps so long 30s+ transitions glide silky-smooth
+        if (t < 1 && now - autoMixState.lastFrame < 38) {
+            autoMixRafId = requestAnimationFrame(stepAutoMix);
+            return;
+        }
+        autoMixState.lastFrame = now;
+
+        const { fromId, toId, startXf, endXf, startFromVol, startFromLow, startToTempo } = autoMixState;
+        const fromDeck = decks[fromId];
+        const toDeck = decks[toId];
+
+        // 1. Equal-power Crossfader glide
+        const xfT = segProgress(t, plan.xfRange[0], plan.xfRange[1]);
+        setSliderAndApply(elCrossfader, lerp(startXf, endXf, xfT), applyCrossfader);
+
+        // 2. Incoming Deck: volume, filter open, high/mid entry, bass swap, reverb dry-in
+        const inVolT = segProgress(t, plan.inVolRange[0], plan.inVolRange[1]);
+        setSliderAndApply(toDeck.volSlider, lerp(0, 88, inVolT), () => applyChannelVolume(toId));
+
+        const inFilterT = segProgress(t, plan.inFilterRange[0], plan.inFilterRange[1]);
+        setSliderAndApply(toDeck.filterSlider, lerp(plan.inStartFilter, 0, inFilterT), () => applyColorFilter(toId));
+
+        const inHighMidT = segProgress(t, plan.inVolRange[0], Math.min(0.65, plan.inVolRange[1] + 0.1));
+        setSliderAndApply(toDeck.eqSliders.high, lerp(plan.inStartHigh, 0, inHighMidT), () => applyEqBand(toId, 'high'));
+        setSliderAndApply(toDeck.eqSliders.mid, lerp(plan.inStartMid, 0, inHighMidT), () => applyEqBand(toId, 'mid'));
+
+        const swapT = segProgress(t, plan.swapRange[0], plan.swapRange[1]);
+        setSliderAndApply(toDeck.eqSliders.low, lerp(plan.inStartLow, 0, swapT), () => applyEqBand(toId, 'low'));
+
+        const inRevT = segProgress(t, 0.20, 0.72);
+        setSliderAndApply(toDeck.reverbSendSlider, lerp(plan.inStartRev, 0, inRevT), () => applyReverbSend(toId));
+
+        // Gradually relax beatmatched tempo back toward 0% during final 25% of the long blend
+        if (plan.style !== 'echo' && (Math.abs(plan.targetToTempo - startToTempo) > 0.1 || Math.abs(plan.targetToTempo) > 0.1)) {
+            let curTempo = plan.targetToTempo;
+            if (t < 0.16) {
+                curTempo = lerp(startToTempo, plan.targetToTempo, segProgress(t, 0, 0.16));
+            } else if (t > 0.75) {
+                curTempo = lerp(plan.targetToTempo, 0, segProgress(t, 0.75, 1.0));
+            }
+            applyDeckTempo(toId, Math.round(curTempo * 2) / 2, false);
+        }
+
+        // 3. Outgoing Deck: trade Low EQ down, sweep filter & reverb wash, slowly lower volume
+        setSliderAndApply(fromDeck.eqSliders.low, lerp(startFromLow, plan.outTargetLow, swapT), () => applyEqBand(fromId, 'low'));
+
+        const outFilterT = segProgress(t, plan.outFilterRange[0], plan.outFilterRange[1]);
+        setSliderAndApply(fromDeck.filterSlider, lerp(0, plan.outFilterTarget, outFilterT), () => applyColorFilter(fromId));
+
+        const revPeakPoint = plan.style === 'echo' ? 0.65 : 0.78;
+        const outRevT = t < revPeakPoint
+            ? segProgress(t, 0.22, revPeakPoint)
+            : 1 - segProgress(t, revPeakPoint, 1.0);
+        setSliderAndApply(fromDeck.reverbSendSlider, lerp(0, plan.outPeakRev, outRevT), () => applyReverbSend(fromId));
+
+        const outVolT = segProgress(t, plan.outVolRange[0], plan.outVolRange[1]);
+        setSliderAndApply(fromDeck.volSlider, lerp(startFromVol, 0, outVolT), () => applyChannelVolume(fromId));
+
+        if (elAutoMixLabel) {
+            const pct = Math.round(t * 100);
+            elAutoMixLabel.textContent = `${plan.labelPrefix} ${pct}%`;
+        }
+
+        if (t >= 1) {
+            stopAutoMix(true);
+            return;
+        }
+        autoMixRafId = requestAnimationFrame(stepAutoMix);
+    }
+
+    function startAutoMix() {
+        if (!decks.A.track || !decks.B.track) {
+            if (elAutoMixLabel) {
+                elAutoMixLabel.textContent = 'Load A & B';
+                setTimeout(() => {
+                    if (!autoMixState && elAutoMixLabel) elAutoMixLabel.textContent = 'Auto Mix';
+                }, 2000);
+            }
+            openDrawer();
+            return;
+        }
+
+        initDjAudio();
+
+        const aPlaying = decks.A.audio && !decks.A.audio.paused;
+        const bPlaying = decks.B.audio && !decks.B.audio.paused;
+        const xfVal = elCrossfader ? parseFloat(elCrossfader.value ?? 50) : 50;
+
+        let fromId = 'A';
+        if (aPlaying && !bPlaying) fromId = 'A';
+        else if (bPlaying && !aPlaying) fromId = 'B';
+        else fromId = xfVal <= 50 ? 'A' : 'B';
+
+        const toId = fromId === 'A' ? 'B' : 'A';
+        const fromDeck = decks[fromId];
+        const toDeck = decks[toId];
+        const plan = buildAdaptiveMixPlan(fromId, toId);
+
+        if (fromDeck.audio && fromDeck.audio.paused) {
+            fromDeck.audio.play().catch(() => {});
+        }
+        if (currentReverbType === 'none' || plan.style === 'echo') {
+            applyReverbType(plan.recommendedReverb);
+        }
+
+        ['high', 'mid', 'low'].forEach((band) => {
+            fromDeck.killed[band] = false;
+            toDeck.killed[band] = false;
+            setKillButtonVisual(fromId, band, false);
+            setKillButtonVisual(toId, band, false);
+        });
+
+        const startToTempo = toDeck.tempoSlider ? parseFloat(toDeck.tempoSlider.value) : 0;
+
+        setSliderAndApply(toDeck.volSlider, 0, () => applyChannelVolume(toId));
+        setSliderAndApply(toDeck.eqSliders.low, plan.inStartLow, () => applyEqBand(toId, 'low'));
+        setSliderAndApply(toDeck.eqSliders.mid, plan.inStartMid, () => applyEqBand(toId, 'mid'));
+        setSliderAndApply(toDeck.eqSliders.high, plan.inStartHigh, () => applyEqBand(toId, 'high'));
+        setSliderAndApply(toDeck.filterSlider, plan.inStartFilter, () => applyColorFilter(toId));
+        setSliderAndApply(toDeck.reverbSendSlider, plan.inStartRev, () => applyReverbSend(toId));
+        applyDeckTempo(toId, plan.targetToTempo, false);
+
+        if (toDeck.audio) {
+            toDeck.audio.play().catch(() => {});
+        }
+
+        autoMixState = {
+            fromId,
+            toId,
+            plan,
+            startTime: performance.now(),
+            lastFrame: 0,
+            startXf: fromId === 'A' ? Math.min(xfVal, 30) : Math.max(xfVal, 70),
+            endXf: toId === 'B' ? 100 : 0,
+            startFromVol: fromDeck.volSlider ? parseFloat(fromDeck.volSlider.value) || 85 : 85,
+            startFromLow: fromDeck.eqSliders.low ? parseFloat(fromDeck.eqSliders.low.value) || 0 : 0,
+            startToTempo
+        };
+
+        if (btnAutoMix) {
+            btnAutoMix.classList.add('active');
+            btnAutoMix.setAttribute('aria-pressed', 'true');
+            btnAutoMix.title = `${plan.labelPrefix} (${(plan.durationMs / 1000).toFixed(0)}s transition) — Click or press P to cancel`;
+        }
+        if (elAutoMixLabel) {
+            elAutoMixLabel.textContent = `${plan.labelPrefix} 0%`;
+        }
+
+        autoMixRafId = requestAnimationFrame(stepAutoMix);
+    }
+
+    function toggleAutoMix() {
+        if (autoMixState) {
+            stopAutoMix(false);
+        } else {
+            startAutoMix();
+        }
+    }
+
+    if (btnAutoMix) {
+        btnAutoMix.addEventListener('click', toggleAutoMix);
+    }
+
+    // Cancel Auto-Mix gracefully if user grabs crossfader manually
+    if (elCrossfader) {
+        elCrossfader.addEventListener('pointerdown', () => {
+            if (autoMixState) stopAutoMix(false);
         });
     }
 

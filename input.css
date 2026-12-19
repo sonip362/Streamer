@@ -5439,3 +5439,20 @@ html[data-style="classic"] .dj-source-tab {
         grid-template-columns: 1fr;
     }
 }
+
+/* DJ Auto-Mix Button */
+.dj-automix-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 9999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.dj-automix-btn.active {
+    background-color: var(--cyan-primary);
+    border-color: var(--cyan-primary);
+    color: var(--text-on-accent);
+}
